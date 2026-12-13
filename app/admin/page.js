@@ -107,7 +107,6 @@ const KORWIL_ACCOUNTS = {
 };
 
 const ALL_TABS = [
-    { key: "talent_pool",     label: "Talent Pool",       icon: "👤", nameField: "nama",         roles: ["super_admin"] },
     { key: "alumni_profiles", label: "Jaringan Unggulan", icon: "🎓", nameField: "nama",         roles: ["super_admin"] },
     { key: "alumni_database", label: "Direktori Alumni",  icon: "🗂️", nameField: "nama_lengkap", roles: ["super_admin", "pj_daerah", "korwil"] },
     { key: "alumni_products", label: "Produk Alumni",     icon: "🛍️", nameField: "nama_produk",  roles: ["super_admin"] },
@@ -150,7 +149,7 @@ export default function AdminPage() {
     const [pwInput, setPwInput] = useState("");
     const [pwError, setPwError] = useState("");
 
-    const [activeTab, setActiveTab] = useState("talent_pool");
+    const [activeTab, setActiveTab] = useState("alumni_profiles");
     const [data, setData] = useState([]);
     const [loading, setLoading] = useState(false);
     const [search, setSearch] = useState("");
@@ -177,7 +176,7 @@ export default function AdminPage() {
             setAdminRole("super_admin");
             setKorwilInfo(null);
             setFilterRegionOnly(false);
-            setActiveTab("talent_pool");
+            setActiveTab("alumni_profiles");
             setPwError("");
         } else if (KORWIL_ACCOUNTS[lower]) {
             const korwil = KORWIL_ACCOUNTS[lower];
@@ -587,6 +586,7 @@ export default function AdminPage() {
                         Portal Pengelola Alumnova &amp; Penanggung Jawab (PJ) Daerah
                     </p>
 
+                    <p><a href="/talent-pool/mentoring" style={{ color: "#93c5fd", fontSize: "0.85rem" }}>Kelola Talent Pool & Mentoring dengan akun Alumnova →</a></p>
                     <form onSubmit={handleLogin} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
                         <input
                             type="password"
@@ -628,6 +628,7 @@ export default function AdminPage() {
 
     return (
         <div style={{ minHeight: "100vh", background: "#0f172a" }}>
+            <div style={{ padding: "5rem 2rem 1rem" }}><a href="/talent-pool/mentoring" style={{ color: "#93c5fd" }}>Kelola Talent Pool & Mentoring →</a></div>
             {/* Header */}
             <div style={{ background: "#1e293b", borderBottom: "1px solid rgba(255,255,255,0.06)", padding: "1rem 2rem", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>

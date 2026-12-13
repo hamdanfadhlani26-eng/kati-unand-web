@@ -15,6 +15,7 @@ const EXPERT_NAMES = [
 export default function TalentList() {
     const [talents, setTalents] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState("");
     const [selected, setSelected] = useState(null);
     const [searchNama, setSearchNama] = useState("");
     const [searchBidang, setSearchBidang] = useState("");
@@ -28,16 +29,17 @@ export default function TalentList() {
     async function fetchTalents() {
         setLoading(true);
         const { data, error } = await supabase
-            .from("talent_pool")
+            .from("talent_directory")
             .select("*")
             .order("updated_at", { ascending: false, nullsFirst: false })
             .order("created_at", { ascending: false });
-        if (!error) setTalents(data);
+        if (!error) { setTalents(data || []); setLoadError(""); }
+        else setLoadError("Direktori belum dapat dimuat. Silakan coba lagi.");
         setLoading(false);
     }
 
     const filtered = talents.filter((t) => {
-        const matchNama = t.nama.toLowerCase().includes(searchNama.toLowerCase());
+        const matchNama = (t.nama || "").toLowerCase().includes(searchNama.toLowerCase());
         const bidangList = Array.isArray(t.bidang_minat) ? t.bidang_minat : [];
         const matchBidang = searchBidang === "" || bidangList.includes(searchBidang);
         return matchNama && matchBidang;

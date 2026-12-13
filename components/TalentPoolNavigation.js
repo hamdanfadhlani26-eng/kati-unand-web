@@ -9,7 +9,7 @@ export default function TalentPoolNavigation({ active = "directory" }) {
                 <span className={styles.description}>Temukan talenta, daftar, dan kelola profil profesional.</span>
             </Link>
             <Link href="/talent-pool/mentoring" className={styles.item} aria-current={active === "mentoring" ? "page" : undefined}>
-                <span className={styles.title}>Pengembangan &amp; Mentoring <span className={styles.badge}>Demo</span></span>
+                <span className={styles.title}>Pengembangan &amp; Mentoring</span>
                 <span className={styles.description}>Bangun portofolio, temukan mentor, dan kerjakan proyek.</span>
             </Link>
         </nav>

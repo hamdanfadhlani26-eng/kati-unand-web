@@ -1,0 +1,237 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { supabase } from "@/lib/supabase";
+import TalentPoolNavigation from "@/components/TalentPoolNavigation";
+import { loadMentoring, mentoringAction, readableError, STATUS, ACTION_LABELS, formatDate, isClosed, safeLink, privateFileUrl, downloadAppreciation } from "@/lib/mentoring";
+import AccountGate from "./AccountGate";
+import { Dialog, ActionForm, ProfileForm, ProgramForm } from "./Forms";
+import styles from "./Mentoring.module.css";
+
+const text = (name, label, maxLength = 200) => ({ name, label, maxLength });
+const area = (name, label, maxLength = 3000) => ({ name, label, type: "textarea", maxLength });
+const select = (name, label, options) => ({ name, label, type: "select", options });
+const urlField = { name: "url", label: "Tautan karya (opsional)", type: "url", required: false, maxLength: 2000 };
+function Status({ value, label }) { return <span className={styles.status} data-status={value}>{label || STATUS[value] || value}</span>; }
+function ExternalLink({ url, children }) { const href = safeLink(url); return href ? <a href={href} target="_blank" rel="noopener noreferrer" className={styles.link}>{children}</a> : null; }
+function Empty({ children }) { return <div className={styles.empty}>{children}</div>; }
+
+export default function MentoringWorkspace({ initialView = "overview" }) {
+    const [session, setSession] = useState(null);
+    const [authReady, setAuthReady] = useState(false);
+    const [recovery, setRecovery] = useState(false);
+    const [data, setData] = useState(null);
+    const [error, setError] = useState("");
+    const [notice, setNotice] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [view, setView] = useState(initialView);
+    const [modal, setModal] = useState(null);
+    const [modalError, setModalError] = useState("");
+    const [fileLink, setFileLink] = useState(null);
+    const [search, setSearch] = useState("");
+
+    useEffect(() => {
+        let active = true;
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((event, next) => {
+            if (!active) return;
+            setSession(next); setAuthReady(true);
+            if (event === "SIGNED_OUT") { setData(null); setFileLink(null); setModal(null); }
+            if (event === "PASSWORD_RECOVERY") setRecovery(true);
+        });
+        supabase.auth.getSession().then(({ data: result, error: authError }) => {
+            if (!active) return;
+            setSession(result.session); setAuthReady(true);
+            if (authError) setError(readableError(authError));
+            if (new URLSearchParams(window.location.search).get("recovery") === "1") setRecovery(true);
+        });
+        return () => { active = false; subscription.unsubscribe(); };
+    }, []);
+
+    const refresh = useCallback(async () => {
+        const next = await loadMentoring(); setData(next); setError(""); return next;
+    }, []);
+    useEffect(() => {
+        if (!session?.user?.id) return;
+        let active = true;
+        loadMentoring().then(next => { if (active) { setData(next); setError(""); } }).catch(err => { if (active) setError(readableError(err)); });
+        const focus = () => loadMentoring().then(next => { if (active) setData(next); }).catch(() => {});
+        window.addEventListener("focus", focus);
+        return () => { active = false; window.removeEventListener("focus", focus); };
+    }, [session?.user?.id]);
+
+    function open(config) { setModalError(""); setFileLink(null); setModal(config); }
+    async function run(action, id, getPayload = async () => ({}), close = true) {
+        if (busy) return;
+        setBusy(true); setModalError(""); setError(""); setNotice("");
+        let saved = false;
+        try {
+            const payload = await getPayload(); await mentoringAction(action, id, payload); saved = true;
+            if (close) setModal(null);
+            await refresh(); setNotice("Perubahan berhasil disimpan.");
+        } catch (err) {
+            const message = saved ? "Data sudah disimpan, tetapi tampilan belum diperbarui. Tekan Muat ulang." : readableError(err);
+            if (modal && !saved) setModalError(message); else setError(message);
+        } finally { setBusy(false); }
+    }
+    async function signOut() {
+        const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
+        if (signOutError) setError(readableError(signOutError));
+    }
+    async function showFile(path) {
+        try { setFileLink(await privateFileUrl(path)); } catch (err) { setError(readableError(err)); }
+    }
+    const user = session?.user;
+    const ready = user && data?.userId === user.id;
+    const person = id => data?.people.find(p => p.user_id === id)?.nama || "Alumni";
+    const programOf = enrollment => data.programs.find(p => p.id === enrollment.program_id);
+    const sessionsOf = id => data.sessions.filter(s => s.program_id === id).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+    const ownMentor = ready && data.mentors.find(m => m.user_id === user.id);
+    const mine = ready ? data.enrollments.filter(e => e.participant_id === user.id) : [];
+
+    function mentorApplication() {
+        open({ title: "Daftar sebagai mentor", action: "mentor_apply", initial: ownMentor || {}, fields: [text("expertise", "Bidang keahlian", 300), area("experience", "Pengalaman dan kesiapan mendampingi"), { name: "evidence_url", label: "Tautan bukti profesional", type: "url", maxLength: 2000 }, area("availability", "Ketersediaan waktu", 500), { name: "capacity", label: "Kapasitas pendampingan", type: "number", min: 1, max: 30, defaultValue: 8 }], consent: "Saya menyatakan informasi ini benar dan bersedia menjalani pemeriksaan pengelola." });
+    }
+    function evidenceForm(item) {
+        open({ title: item ? "Perbarui bukti portofolio" : "Tambah bukti portofolio", action: "evidence_save", id: item?.id, initial: item || {}, fields: [text("title", "Judul karya"), text("skill", "Kompetensi"), area("description", "Kontribusi dan hasil", 6000), urlField], upload: true, consent: "Saya memiliki izin membagikan bukti ini dan telah menghapus informasi rahasia." });
+    }
+    function review(action, id, title, options) {
+        open({ title, action, id, fields: [select("decision", "Keputusan", options), area("note", "Dasar keputusan dan tindak lanjut")] });
+    }
+    function commitment(enrollment) {
+        open({ title: "Konfirmasi komitmen saya", action: "commit", id: enrollment.id, description: "Konfirmasi ini hanya mewakili akun Anda. Program aktif setelah mentor dan peserta sama-sama menyetujui jadwal serta beban kerja.", fields: [{ name: "hours", label: "Alokasi waktu per minggu (jam)", type: "number", min: 1, max: 40, defaultValue: 2 }, area("note", "Kesepakatan jadwal, tugas, dan cara memberi kabar", 1500)], consent: "Saya menyetujui jadwal webinar dan bersedia menjalankan tugas serta peninjauan yang disepakati." });
+    }
+
+    function sessionList(programId, project) {
+        return <div className={styles.sessions}>{sessionsOf(programId).map(s => <div key={s.id} className={styles.session}>
+            <div><strong>{s.title}</strong><p>{formatDate(s.starts_at)} · {s.minutes} menit · Q&A {s.qa_minutes} menit</p>
+                {s.meeting_url && <ExternalLink url={s.meeting_url}>Buka pertemuan</ExternalLink>}
+                {project && data.attendance.some(a => a.session_id === s.id && a.enrollment_id === project.enrollment_id) && <p className={styles.muted}>Kehadiran: {data.attendance.find(a => a.session_id === s.id && a.enrollment_id === project.enrollment_id).present ? "Hadir" : "Tidak hadir"}</p>}
+            </div>
+            {project && (data.isAdmin || data.programs.find(p => p.id === programId)?.mentor_id === user.id) && <button className={styles.secondary} disabled={busy || Date.parse(s.starts_at) > Date.now()} onClick={() => open({ title: `Kehadiran: ${s.title}`, action: "attendance", id: project.id, extra: { session_id: s.id }, fields: [select("present", "Kehadiran peserta", [["true", "Hadir"], ["false", "Tidak hadir"]]), { ...area("note", "Catatan", 1000), required: false }] })}>Catat kehadiran</button>}
+        </div>)}</div>;
+    }
+
+    function programCard(program) {
+        const enrolled = mine.find(e => e.program_id === program.id);
+        return <article key={program.id} className={styles.card}>
+            <div className={styles.sectionHead}><span className={styles.eyebrow}>{program.skill}</span><Status value={program.status} label={isClosed(program) && program.status === "published" ? "Pendaftaran ditutup" : undefined} /></div>
+            <h3>{program.title}</h3><p className={styles.muted}>Mentor: {person(program.mentor_id)} · {program.weeks} minggu</p>
+            <p>{program.audience}</p><div className={styles.facts}><span>{program.applicant_count}/{program.capacity} pendaftar</span><span>Tenggat {formatDate(program.deadline)}</span></div>
+            <details><summary>Studi kasus, proyek, dan jadwal</summary><dl>{[["Masalah", program.problem], ["Lingkup", program.scope], ["Hasil akhir", program.deliverable], ["Kriteria", program.rubric]].map(([label, content]) => <div key={label}><dt>{label}</dt><dd>{content}</dd></div>)}</dl>{sessionList(program.id)}</details>
+            {program.review_note && (data.isAdmin || program.mentor_id === user.id) && <p className={styles.notice}>Catatan pengelola: {program.review_note}</p>}
+            <div className={styles.actions}>
+                {enrolled ? <button className={styles.secondary} onClick={() => setView("enrollments")}>Lihat pendaftaran saya</button> : program.mentor_id !== user.id && !isClosed(program) && <button className={styles.primary} disabled={busy} onClick={() => data.profile ? open({ title: `Daftar: ${program.title}`, action: "enroll", id: program.id, fields: [area("goal", "Tujuan dan kesiapan mengikuti program", 1500)], initial: { goal: data.profile.mentoring_goal }, consent: "Saya bersedia mengikuti jadwal dan mengerjakan proyek. Pendaftaran akan melalui kurasi." }) : setView("profile")}>{data.profile ? "Ajukan keikutsertaan" : "Lengkapi profil untuk mendaftar"}</button>}
+                {program.mentor_id === user.id && ["pending", "revision"].includes(program.status) && <button className={styles.secondary} onClick={() => open({ type: "program", title: "Perbarui program", program })}>Edit program</button>}
+                {(program.mentor_id === user.id || data.isAdmin) && program.status === "published" && <button className={styles.secondary} onClick={() => open({ title: "Tutup pendaftaran", action: "program_close", id: program.id, description: "Pendaftaran baru akan dihentikan agar pengelola dapat memulai kurasi.", fields: [], consent: "Tutup pendaftaran program ini.", submitLabel: "Tutup pendaftaran" })}>Tutup pendaftaran</button>}
+                {data.isAdmin && ["pending", "revision"].includes(program.status) && <button className={styles.primary} onClick={() => review("program_review", program.id, "Tinjau program", [["published", "Setujui dan publikasikan"], ["revision", "Minta perbaikan"]])}>Tinjau program</button>}
+            </div>
+        </article>;
+    }
+
+    function enrollmentCard(enrollment) {
+        const program = programOf(enrollment); if (!program) return null;
+        const canConfirm = enrollment.status === "accepted" && ((enrollment.participant_id === user.id && !enrollment.participant_confirmed) || (program.mentor_id === user.id && !enrollment.mentor_confirmed));
+        return <article className={styles.card} key={enrollment.id}>
+            <div className={styles.sectionHead}><h3>{program.title}</h3><Status value={enrollment.status} /></div>
+            <p className={styles.muted}>Peserta: {person(enrollment.participant_id)} · Mentor: {person(program.mentor_id)}</p><p>{enrollment.goal}</p>
+            {enrollment.curation_note && <p className={styles.notice}>Kurasi: {enrollment.curation_note}</p>}
+            {["accepted", "active", "completed"].includes(enrollment.status) && <div className={styles.facts}><span>Mentor: {enrollment.mentor_confirmed ? `setuju · ${enrollment.mentor_hours} jam/minggu` : "menunggu konfirmasi"}</span><span>Peserta: {enrollment.participant_confirmed ? `setuju · ${enrollment.participant_hours} jam/minggu` : "menunggu konfirmasi"}</span></div>}
+            {enrollment.mentor_note && <p className={styles.muted}>Kesepakatan mentor: {enrollment.mentor_note}</p>}{enrollment.participant_note && <p className={styles.muted}>Kesepakatan peserta: {enrollment.participant_note}</p>}
+            <div className={styles.actions}>
+                {canConfirm && <button className={styles.primary} onClick={() => commitment(enrollment)}>Konfirmasi komitmen saya</button>}
+                {["active", "completed"].includes(enrollment.status) && <button className={styles.primary} onClick={() => setView("projects")}>Buka proyek & webinar</button>}
+                {data.isAdmin && ["applied", "waitlisted"].includes(enrollment.status) && <button className={styles.secondary} disabled={!isClosed(program)} onClick={() => review("curate", enrollment.id, "Kurasi peserta", [["accepted", "Terima untuk kesepakatan"], ["waitlisted", "Daftar tunggu"], ["rejected", "Belum diterima"]])}>Kurasi peserta</button>}
+                {enrollment.participant_id === user.id && ["applied", "accepted", "waitlisted"].includes(enrollment.status) && <button className={styles.link} onClick={() => open({ title: "Batalkan pendaftaran", action: "withdraw", id: enrollment.id, description: "Pendaftaran ini akan ditandai dibatalkan. Hubungi pengelola jika ingin mengikuti cohort berikutnya.", fields: [], consent: "Saya ingin membatalkan pendaftaran ini." })}>Batalkan</button>}
+            </div>
+        </article>;
+    }
+
+    function projectCard(project) {
+        const enrollment = data.enrollments.find(e => e.id === project.enrollment_id); const program = programOf(enrollment);
+        const milestones = data.milestones.filter(m => m.project_id === project.id).sort((a, b) => a.position - b.position);
+        const isParticipant = enrollment.participant_id === user.id, isMentor = program.mentor_id === user.id;
+        const appreciation = data.appreciations.find(a => a.project_id === project.id);
+        return <article key={project.id} className={styles.card}>
+            <div className={styles.sectionHead}><div><span className={styles.eyebrow}>PROYEK MENTORING</span><h3>{program.title}</h3></div><Status value={project.status} /></div>
+            <p className={styles.muted}>Peserta: {person(enrollment.participant_id)} · Mentor: {person(program.mentor_id)}</p><p>{program.deliverable}</p>
+            <div className={styles.milestones}>{milestones.map((milestone, index) => {
+                const submissions = data.submissions.filter(s => s.milestone_id === milestone.id).sort((a, b) => a.version - b.version);
+                return <section key={milestone.id} className={styles.milestone}>
+                    <span className={styles.eyebrow}>TAHAP {milestone.position}</span><h4>{milestone.title}</h4><p className={styles.muted}>{formatDate(milestone.due_at)}</p><Status value={milestone.status} label={milestone.status === "accepted" ? "Hasil diterima" : undefined} />
+                    {submissions.length > 0 && <details><summary>{submissions.length} versi hasil & umpan balik</summary>{submissions.map(submission => { const feedback = data.reviews.find(r => r.submission_id === submission.id); return <div className={styles.submission} key={submission.id}>
+                        <strong>Versi {submission.version}</strong><p>{submission.result}</p><p className={styles.muted}>Refleksi: {submission.reflection}</p><ExternalLink url={submission.url}>Lihat karya</ExternalLink>
+                        {submission.file_path && <button className={styles.link} onClick={() => showFile(submission.file_path)}>Buka lampiran</button>}
+                        {feedback && <blockquote><strong>Mentor: {feedback.decision === "accepted" ? "Diterima" : "Perlu perbaikan"}</strong><p>{feedback.note}</p><p>{feedback.rubric}</p></blockquote>}
+                    </div>; })}</details>}
+                    {isParticipant && ["pending", "revision"].includes(milestone.status) && (index === 0 || milestones[index - 1].status === "accepted") && <button className={styles.primary} disabled={busy} onClick={() => open({ title: `Kirim hasil: ${milestone.title}`, action: "submit", id: milestone.id, fields: [area("result", "Hasil pekerjaan", 6000), area("reflection", "Refleksi dan pembelajaran"), urlField], upload: true, consent: "Saya memiliki izin membagikan hasil ini dan sudah menghapus data rahasia." })}>{milestone.status === "revision" ? "Kirim perbaikan" : "Kirim hasil"}</button>}
+                    {isMentor && milestone.status === "submitted" && <button className={styles.primary} onClick={() => open({ title: "Tinjau hasil peserta", action: "review_submission", id: milestone.id, fields: [select("decision", "Keputusan", [["revision", "Minta perbaikan"], ["accepted", "Terima hasil"]]), area("note", "Umpan balik yang dapat ditindaklanjuti"), area("rubric", "Penilaian sesuai kriteria program", 2000)] })}>Beri umpan balik</button>}
+                </section>;
+            })}</div>
+            <h4>Jadwal webinar</h4>{sessionList(program.id, project)}
+            <div className={styles.sectionHead}><h4>Diskusi proyek</h4>{isParticipant && <button className={styles.secondary} onClick={() => open({ title: "Pertanyaan untuk mentor", action: "question", id: project.id, fields: [area("question", "Pertanyaan", 2000)] })}>Ajukan pertanyaan</button>}</div>
+            {data.questions.filter(q => q.project_id === project.id).map(q => <div key={q.id} className={styles.submission}><p>{q.question}</p>{q.answer ? <blockquote>{q.answer}</blockquote> : <p className={styles.muted}>Menunggu jawaban mentor.</p>}{isMentor && <button className={styles.link} onClick={() => open({ title: "Jawab pertanyaan", action: "answer", id: q.id, initial: { answer: q.answer }, fields: [area("answer", "Jawaban mentor")] })}>{q.answer ? "Perbarui jawaban" : "Jawab"}</button>}</div>)}
+            {project.status === "completed" && <section className={styles.notice}><h4>Evaluasi & penyelesaian</h4><p>Hasil proyek sudah diterima. Lengkapi evaluasi dan kehadiran sebelum pengelola menerbitkan ringkasan penyelesaian.</p><div className={styles.actions}>
+                {(isMentor || isParticipant) && <button className={styles.secondary} onClick={() => open({ title: "Evaluasi akhir program", action: "evaluation", id: project.id, initial: data.evaluations.find(e => e.enrollment_id === enrollment.id && e.author_id === user.id) || {}, fields: [select("rating", "Penilaian pengalaman", [[5, "5 — Sangat baik"], [4, "4 — Baik"], [3, "3 — Cukup"], [2, "2 — Perlu perbaikan"], [1, "1 — Kurang"]]), area("reflection", "Pembelajaran dan masukan")] })}>Isi / perbarui evaluasi saya</button>}
+                {data.isAdmin && !appreciation && <button className={styles.primary} onClick={() => open({ title: "Terbitkan ringkasan penyelesaian", action: "appreciation", id: project.id, description: "Sistem memeriksa komitmen, empat tahap proyek, evaluasi kedua pihak, serta kehadiran sesi awal dan akhir. Ringkasan ini bukan sertifikasi kompetensi.", fields: [area("note", "Catatan penyelesaian dan kontribusi")], consent: "Saya sudah memeriksa partisipasi serta hasil program." })}>Periksa & terbitkan</button>}
+                {appreciation && <button className={styles.primary} onClick={() => downloadAppreciation(appreciation)}>Unduh ringkasan penyelesaian</button>}
+            </div>{data.evaluations.filter(e => e.enrollment_id === enrollment.id).map(e => <p key={e.author_id} className={styles.muted}>Evaluasi {person(e.author_id)}: {e.rating}/5 — {e.reflection}</p>)}</section>}
+        </article>;
+    }
+
+    function content() {
+        if (view === "profile") return <section className={styles.card}><h2>Profil Talent Pool saya</h2><ProfileForm key={data.profile?.updated_at || "new"} profile={data.profile} user={user} busy={busy} error={error} onSave={payload => run("profile_save", null, payload, false)} /></section>;
+        if (view === "overview") return <>
+            <section className={styles.hero}><span className={styles.eyebrow}>TUMBUH BERSAMA ALUMNOVA</span><h2>Langkah berikutnya,<br />dimulai dari pengalamanmu.</h2><p>{data.profile?.mentoring_goal || "Lengkapi profil, temukan program yang sesuai, dan bangun karya bersama mentor."}</p><button className={styles.whiteButton} onClick={() => setView(data.profile ? "programs" : "profile")}>{data.profile ? "Jelajahi program" : "Lengkapi profil saya"} →</button></section>
+            <div className={styles.metrics}>{[[data.programs.filter(p => p.status === "published" && !isClosed(p)).length, "Program terbuka"], [mine.filter(e => e.status === "active").length, "Mentoring aktif"], [data.projects.filter(p => p.status === "completed").length, "Proyek selesai"], [data.evidence.filter(e => e.owner_id === user.id).length, "Bukti portofolio"]].map(([value, label]) => <div key={label}><strong>{value}</strong><span>{label}</span></div>)}</div>
+            <div className={styles.sectionHead}><h2>Program untuk pengembanganmu</h2><button className={styles.link} onClick={() => setView("programs")}>Lihat semua program →</button></div>
+            <div className={styles.grid}>{data.programs.filter(p => p.status === "published" && !isClosed(p)).slice(0, 4).map(programCard)}</div>
+            {!data.programs.some(p => p.status === "published" && !isClosed(p)) && <Empty>Belum ada program yang membuka pendaftaran. Anda dapat melengkapi portofolio atau mendaftar sebagai mentor.</Empty>}
+        </>;
+        if (view === "programs") return <>
+            <div className={styles.sectionHead}><div><h2>Program & mentor</h2><p className={styles.muted}>Pilih program berdasarkan tujuan, jadwal, dan kesiapan Anda.</p></div><div className={styles.actions}>{ownMentor?.status === "approved" ? <button className={styles.primary} onClick={() => open({ type: "program", title: "Susun program mentoring" })}>Buat program</button> : <button className={styles.secondary} onClick={() => data.profile ? mentorApplication() : setView("profile")}>{ownMentor ? "Perbarui pendaftaran mentor" : "Daftar sebagai mentor"}</button>}</div></div>
+            {ownMentor && <div className={styles.notice}><Status value={ownMentor.status} /><p>{ownMentor.review_note || "Pendaftaran mentor Anda akan ditinjau pengelola."}</p></div>}
+            <label className={styles.search}>Cari program<input value={search} onChange={event => setSearch(event.target.value)} placeholder="Judul, kompetensi, atau sasaran…" /></label>
+            <div className={styles.grid}>{data.programs.filter(p => `${p.title} ${p.skill} ${p.audience}`.toLowerCase().includes(search.toLowerCase())).map(programCard)}</div>
+            {!data.programs.length && <Empty>Belum ada program. Mentor yang sudah disetujui dapat mengajukan program pertama.</Empty>}
+            <h2>Mentor aktif</h2><div className={styles.grid}>{data.mentors.filter(m => m.status === "approved").map(m => <article className={styles.card} key={m.user_id}><span className={styles.eyebrow}>{m.expertise}</span><h3>{person(m.user_id)}</h3><p>{m.experience}</p><p className={styles.muted}>{m.availability} · Kapasitas {m.capacity}</p></article>)}</div>
+        </>;
+        if (view === "enrollments") return <><h2>Pendaftaran & komitmen</h2>{!data.enrollments.length && <Empty>Belum ada pendaftaran. Mulai dari Program & mentor.</Empty>}{data.enrollments.map(enrollmentCard)}</>;
+        if (view === "projects") return <><h2>Proyek & webinar</h2>{!data.projects.length && <Empty>Proyek muncul setelah pendaftaran diterima dan komitmen dikonfirmasi oleh mentor serta peserta.</Empty>}{data.projects.map(projectCard)}</>;
+        if (view === "evidence") return <><div className={styles.sectionHead}><h2>Portofolio saya</h2><button className={styles.primary} onClick={() => evidenceForm()}>Tambah bukti</button></div><p className={styles.muted}>Bukti disimpan privat untuk Anda dan pengelola. Lampiran hasil proyek juga dapat diakses mentor yang ditugaskan.</p>{data.evidence.filter(e => e.owner_id === user.id).map(e => <article className={styles.card} key={e.id}><div className={styles.sectionHead}><h3>{e.title}</h3><Status value={e.status} /></div><span className={styles.eyebrow}>{e.skill}</span><p>{e.description}</p>{e.review_note && <blockquote>{e.review_note}</blockquote>}<div className={styles.actions}><ExternalLink url={e.url}>Lihat karya</ExternalLink>{e.file_path && <button className={styles.link} onClick={() => showFile(e.file_path)}>Buka lampiran</button>}<button className={styles.secondary} onClick={() => evidenceForm(e)}>Perbarui bukti</button></div></article>)}{!data.evidence.some(e => e.owner_id === user.id) && <Empty>Tambahkan pengalaman, karya, atau hasil proyek sebagai bukti pengembangan Anda.</Empty>}</>;
+        if (view === "plan") return <><div className={styles.sectionHead}><h2>Rencana pengembangan</h2><button className={styles.primary} onClick={() => open({ title: "Tambah langkah", action: "task_save", fields: [text("title", "Langkah pengembangan", 300)] })}>Tambah langkah</button></div><section className={styles.card}>{data.tasks.map(task => <div key={task.id} className={styles.task}><label className={styles.check}><input type="checkbox" checked={task.done} disabled={busy} onChange={event => run("task_save", task.id, async () => ({ title: task.title, done: event.target.checked }), false)} /><span>{task.title}</span></label><button className={styles.link} onClick={() => open({ title: "Hapus langkah", action: "task_delete", id: task.id, fields: [], description: task.title, consent: "Hapus langkah ini dari rencana saya." })}>Hapus</button></div>)}{!data.tasks.length && <Empty>Susun langkah kecil untuk mencapai tujuan karier Anda.</Empty>}</section></>;
+        if (view === "admin" && data.isAdmin) return <>
+            <h2>Pengelolaan mentoring</h2><p className={styles.muted}>Keputusan dicatat atas akun Anda. Persetujuan mentor dan peserta tetap diberikan oleh masing-masing pemilik akun.</p>
+            <h3>Pendaftaran mentor</h3>{data.mentors.filter(m => m.status === "pending").map(m => <article className={styles.card} key={m.user_id}><div className={styles.sectionHead}><h3>{person(m.user_id)}</h3><Status value={m.status} /></div><p>{m.expertise} — {m.experience}</p><p>{m.availability}</p><ExternalLink url={m.evidence_url}>Bukti profesional</ExternalLink><p className={styles.muted}>Tahap: {!m.identity_checked ? "Pemeriksaan identitas alumni" : !m.expertise_checked ? "Peninjauan pengalaman dan keahlian" : "Persetujuan aktivasi mentor"}</p><button className={styles.primary} onClick={() => review("mentor_review", m.user_id, "Tinjau pendaftaran mentor", [["pass", m.identity_checked && m.expertise_checked ? "Setujui aktivasi" : "Lulus tahap pemeriksaan"], ["revision", "Minta perbaikan"], ["rejected", "Belum diterima"]])}>Tinjau tahap ini</button></article>)}
+            <h3>Program menunggu tinjauan</h3>{data.programs.filter(p => ["pending", "revision"].includes(p.status)).map(programCard)}
+            <h3>Kurasi peserta</h3>{data.enrollments.filter(e => ["applied", "waitlisted"].includes(e.status)).map(enrollmentCard)}
+            <h3>Pemeriksaan bukti</h3>{data.evidence.filter(e => e.status !== "reviewed").map(e => <article key={e.id} className={styles.card}><h4>{e.title}</h4><p className={styles.muted}>{person(e.owner_id)} · {e.skill}</p><p>{e.description}</p><div className={styles.actions}><ExternalLink url={e.url}>Lihat karya</ExternalLink>{e.file_path && <button className={styles.link} onClick={() => showFile(e.file_path)}>Buka lampiran privat</button>}<button className={styles.secondary} onClick={() => review("evidence_review", e.id, "Periksa bukti portofolio", [["reviewed", "Bukti diperiksa"], ["revision", "Minta perbaikan"]])}>Periksa bukti</button></div></article>)}
+            <h3>Penyelesaian program</h3>{data.projects.filter(p => p.status === "completed").map(projectCard)}
+            <details><summary>Riwayat 50 tindakan terakhir</summary>{data.audit.map(item => <p key={item.id} className={styles.muted}>{formatDate(item.created_at)} · {person(item.actor_id)} · {ACTION_LABELS[item.action] || "Tindakan mentoring"}{item.details?.note ? ` — ${item.details.note}` : ""}</p>)}</details>
+        </>;
+        return null;
+    }
+
+    const tabs = [["overview", "Ringkasan"], ["programs", "Program & mentor"], ["enrollments", "Pendaftaran"], ["projects", "Proyek & webinar"], ["evidence", "Portofolio"], ["plan", "Rencana saya"], ["profile", "Profil saya"]];
+    if (ready && data.isAdmin) tabs.push(["admin", "Pengelola"]);
+    return <div className={styles.page}>
+        <header className={styles.header}><p className={styles.eyebrow}>ALUMNOVA TALENT POOL</p><h1>Pengalaman menjadi peluang.</h1><p>Profil profesional, mentoring, dan karya yang tumbuh bersama.</p></header>
+        <TalentPoolNavigation active="mentoring" />
+        <main className={styles.workspace}>
+            {error && <p className={styles.error} role="alert">{error}</p>}
+            {!authReady ? <Empty>Memeriksa akun…</Empty> : !session || recovery ? <AccountGate recovery={!!session && recovery} onRecovered={() => { setRecovery(false); window.history.replaceState(null, "", window.location.pathname); setNotice("Kata sandi berhasil diperbarui."); }} /> : <>
+                <div className={styles.accountBar}><div><strong>{data?.profile?.nama || user.email}</strong><span>{user.email}</span></div><div className={styles.actions}><button className={styles.secondary} disabled={busy} onClick={() => refresh().catch(err => setError(readableError(err)))}>Muat ulang</button><button className={styles.link} onClick={signOut}>Keluar</button></div></div>
+                {notice && <p className={styles.success} role="status">{notice}</p>}
+                {fileLink && <div className={styles.notice}><a href={fileLink} target="_blank" rel="noopener noreferrer">Buka / unduh lampiran privat</a><span> · Tautan berlaku 60 detik.</span><button className={styles.link} onClick={() => setFileLink(null)}>Tutup</button></div>}
+                {ready ? <><nav className={styles.tabs} aria-label="Ruang mentoring">{tabs.map(([key, label]) => <button key={key} onClick={() => { setView(key); setError(""); setNotice(""); }} aria-current={view === key ? "page" : undefined}>{label}</button>)}</nav>
+                    {!data.profile && view !== "profile" && <div className={styles.notice}>Lengkapi profil Talent Pool agar dapat mendaftar program atau menjadi mentor. <button className={styles.link} onClick={() => setView("profile")}>Isi profil saya →</button></div>}
+                    {content()}
+                </> : !error && <Empty>Memuat data mentoring…</Empty>}
+            </>}
+            <p className={styles.footerNote}><Link href="/talent-pool">Kembali ke direktori talenta</Link> · Jadwal ditampilkan dalam WIB. Gunakan Muat ulang untuk melihat pembaruan terbaru.</p>
+        </main>
+        {ready && modal && <Dialog title={modal.title} onClose={() => { setModal(null); setModalError(""); }} busy={busy}>
+            {modal.type === "program" ? <ProgramForm program={modal.program} sessions={modal.program ? sessionsOf(modal.program.id) : []} busy={busy} error={modalError} onSave={payload => run("program_save", modal.program?.id, payload)} /> : <ActionForm config={modal} userId={user.id} busy={busy} error={modalError} onSubmit={payload => run(modal.action, modal.id, payload)} />}
+        </Dialog>}
+    </div>;
+}

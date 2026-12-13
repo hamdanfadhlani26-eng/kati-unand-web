@@ -1,30 +1,54 @@
-# Talent Pool: pengembangan dan mentoring
+# Mentoring Alumnova — integrasi Supabase
 
-Integrasi tahap pertama, 13 Desember 2026, dari arsip `Talent-Alumni-KATUA-Mentoring-Cohort-2026-12-12.zip`.
+Implementasi 13 Desember 2026. Aktivasi produksi memerlukan migrasi dan konfigurasi Auth di proyek Supabase yang sama dengan Talent Pool. Jangan menganggap build lokal sebagai bukti bahwa migrasi sudah terpasang.
 
-## Akses
+## Perubahan aplikasi
 
-- `/talent-pool`: direktori, pendaftaran, dan edit profil tetap memakai alur Supabase yang sudah ada.
-- `/talent-pool/mentoring`: modul pengembangan, portofolio, mentor, program, cohort, proyek, dan contoh apresiasi. Halaman memakai email gate Talent Pool yang sama.
-- Navigasi dua bagian memakai `components/TalentPoolNavigation.js`.
+Modul React di `components/mentoring/` menggantikan iframe dan tujuh aset demo. Tidak ada data contoh atau state mentoring yang disimpan di localStorage. Supabase Auth tetap menyimpan sesi login sesuai mekanisme SDK.
 
-## Implementasi
+- `/talent-pool`: direktori publik dengan persetujuan pemilik, dibaca dari view `talent_directory`.
+- `/talent-pool/edit`: akun terverifikasi dan editor profil pribadi.
+- `/talent-pool/mentoring`: program/mentor, pendaftaran, komitmen, proyek, webinar, portofolio, rencana, serta pengelolaan sesuai hak akun.
+- Portal admin lama menautkan ke pengelolaan baru. Password admin lama tidak memberikan akses ke tabel Talent Pool/mentoring.
 
-Modul HTML/JavaScript asli disimpan dalam `public/talent-mentoring/` dan dimuat pada iframe lokal agar CSS, hash navigation, dan event handler tidak berbenturan dengan React Alumnova. Urutan script: `app.js`, `mentoring.js`, `programs.js`, `cohorts.js`. Branding dan tautan kembali disesuaikan dengan Alumnova; tema tambahan berada di `alumnova.css`.
+## Model data dan aturan akses
 
-Penyimpanan demo menggunakan key `alumnova-talent-mentoring-demo-v1`, terpisah dari demo KATUA. Tidak mengimpor profil atau mengirimkan dokumen ke Supabase. Akun mentor, mentee, dan pengelola adalah simulasi satu browser. Aset statis dapat dibuka langsung; email gate adalah alur antarmuka, bukan otorisasi server. Jangan menaruh data privat atau kredensial di modul ini.
+Identitas utama adalah `auth.users.id`. `talent_pool.user_id` unik menghubungkan profil lama ketika pengguna masuk dengan email yang sudah dikonfirmasi. Dua profil dengan email yang sama tidak dipilih secara acak; pengelola perlu merapikan duplikasi di database. Kolom dan baris alumni lama dipertahankan.
 
-Tidak ada migrasi database, paket baru, notifikasi, streaming webinar, atau penerbitan sertifikat resmi. Ekspor dan reset hanya memengaruhi data demo mentoring. Arsip sumber tetap utuh di Downloads.
+Tabel `mentoring_*` menyimpan mentor, program, sesi, pendaftaran, proyek, milestone, versi hasil, ulasan, portofolio, pertanyaan, rencana, kehadiran, evaluasi, apresiasi, dan audit. Semua tabel memakai RLS tanpa akses mutasi langsung dari `anon` atau `authenticated`. RPC `mentoring_state` dan `mentoring_action` memeriksa identitas terverifikasi, peran, kepemilikan, dan transisi status. Fungsi security-definer menggunakan search_path kosong dan nama objek berkualifikasi.
 
-## Pengembangan berikutnya
+Pendaftaran mengunci baris program dalam transaksi sehingga penghitungan kuota dan insert tidak terpisah. Tenggat menggunakan waktu database. Konfirmasi mentor dan peserta dilakukan oleh akun masing-masing. Hasil hanya diterima mentor yang ditugaskan; milestone dibuka berurutan. Portofolio hasil proyek tetap diperiksa terpisah. Apresiasi membutuhkan evaluasi kedua pihak dan kehadiran pada sesi pertama/terakhir, serta pemeriksaan pengelola.
 
-Hubungkan profil dengan ID alumni/talent yang tetap; gunakan autentikasi serta otorisasi server per peran; pindahkan program, pendaftaran, komitmen, milestone, bukti dan umpan balik ke database dengan RLS; simpan dokumen privat; terapkan kuota dan tenggat di server. Semua label simulasi baru dapat dilepas setelah proses tersebut berfungsi.
+`mentoring-files` adalah bucket privat, maksimal 2 MB, untuk PDF/PNG/JPG/WebP. Berkas dapat dibaca pemilik, mentor yang mendapat hasil proyek terkait, dan pengelola. Tautan unduhan berlaku 60 detik. Kebijakan restrictive melindungi bucket baru meskipun ada kebijakan Storage lama yang terlalu luas. Berkas tidak dapat ditimpa atau dihapus melalui aplikasi agar riwayat hasil tetap utuh; pengelola dapat membersihkan unggahan yang tidak terpakai lewat dashboard.
 
-## Validasi integrasi
+`talent-media` menyimpan foto/CV publik maksimal 5 MB. Form menjelaskan bahwa berkas ini dapat dibuka lewat tautan publik. Direktori tidak mengekspos email login, nomor HP verifikasi, atau edit_pin. Tautan publik foto/CV lama tidak otomatis dicabut oleh perubahan ini.
 
-- Build produksi `npm run build` berhasil, termasuk route `/talent-pool/mentoring`.
-- ESLint lulus untuk komponen navigasi dan halaman mentoring baru; sintaks empat script modul lulus `node --check`.
-- Uji browser Chrome pada 1440 px dan 390 px: direktori/pendaftaran tetap ada, navigasi ke mentoring, tujuh bagian modul, menu mobile, dan tidak ada overflow horizontal.
-- Uji cohort: pendaftaran, blokir kurasi sebelum penutupan, kurasi, komitmen, pembuatan proyek/jadwal, revisi dan penerimaan empat milestone, bukti terpisah, serta contoh apresiasi.
-- Persistensi setelah reload berhasil; tidak ada exception JavaScript pada alur yang diuji.
-- Panggilan Supabase di pengujian browser diganti respons kosong untuk menghindari perubahan atau pengambilan data alumni nyata. Integrasi database mentoring belum termasuk tahap ini.
+## Aktivasi
+
+1. Jalankan `supabase/migrations/20261213_mentoring.sql` melalui SQL Editor sebagai pemilik proyek Supabase. Migrasi transaksional dan dapat dijalankan ulang. Tidak membutuhkan service-role key pada website.
+2. Tetapkan email pengelola yang disetujui di tabel `mentoring_admins` melalui SQL Editor. Gunakan skrip `supabase/setup_mentoring_admin.sql`, ganti placeholder email. Hak admin baru berlaku setelah akun dengan email tersebut dikonfirmasi.
+3. Di Supabase Authentication → URL Configuration, set Site URL ke `https://alumnova.vercel.app` dan izinkan redirect:
+   - `https://alumnova.vercel.app/talent-pool/mentoring`
+   - `https://alumnova.vercel.app/talent-pool/mentoring?recovery=1`
+   - origin localhost yang dipakai pengembang, bila diperlukan.
+4. Pertahankan Confirm email aktif. Pastikan pengiriman email Auth menggunakan custom SMTP atau Send Email hook yang sudah dikonfigurasi untuk pengguna umum. SMTP bawaan Supabase membatasi pengiriman ke anggota tim proyek. Uji signup, konfirmasi email, login, dan reset kata sandi dengan alamat yang disetujui pemilik.
+5. Publikasikan perubahan frontend setelah migrasi berhasil. Migrasi menutup API penulisan Talent Pool lama; lakukan migrasi dan deployment berdekatan agar halaman lama tidak lama mengalami penolakan akses.
+6. Pengelola masuk, mentor mendaftar, pengelola menyelesaikan tiga tahap tinjauan, lalu mentor menyusun program. Tidak ada mentor/program contoh yang diimpor.
+
+## Pengujian
+
+`npm run test:mentoring` menjalankan PostgreSQL terisolasi (PGlite) dengan akun sintetis: verifikasi identitas, klaim profil, penolakan eskalasi peran, akses lintas pengguna, kuota/tenggat, komitmen terpisah, revisi, portofolio, kehadiran/evaluasi, apresiasi, Storage privat, dan migrasi ulang. Pengujian tidak mengakses database alumni online.
+
+Browser lokal diuji dengan respons Auth/REST yang diarahkan ke PostgreSQL terisolasi: login antarperan, perubahan profil bersama, rencana, portofolio, pembuatan program, antrean pengelola, reload, dan layout 1440/390 px. Build produksi dan lint komponen baru juga diperiksa. Uji email nyata, Storage Supabase nyata, serta penerapan migrasi online masih memerlukan akses pengelolaan proyek dan akun uji yang disetujui.
+
+## Batas layanan
+
+Webinar menggunakan tautan pertemuan eksternal milik mentor; aplikasi tidak menyediakan streaming atau undangan kalender otomatis. Pembaruan dimuat setelah aksi, saat kembali ke tab browser, atau melalui Muat ulang. Ringkasan penyelesaian tersimpan di database dan dapat diunduh sebagai HTML untuk dicetak; bukan sertifikasi kompetensi atau dokumen dengan tanda tangan resmi. Halaman lain di luar Talent Pool/mentoring mempertahankan alur akses yang sudah ada.
+
+## Referensi implementasi
+
+- https://supabase.com/docs/guides/database/postgres/row-level-security
+- https://supabase.com/docs/guides/database/functions
+- https://supabase.com/docs/reference/javascript/auth-signup
+- https://supabase.com/docs/reference/javascript/auth-onauthstatechange
+- https://supabase.com/docs/guides/auth/auth-smtp
