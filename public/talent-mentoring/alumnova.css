@@ -1,0 +1,14 @@
+/* Alumnova skin; scoped to the embedded mentoring document. */
+:root { --navy: #0f172a; --navy2: #1e40af; --gold: #60a5fa; --ink: #0f172a; --muted: #64748b; --line: #e2e8f0; --paper: #f8fafc; --blue: #2563eb; }
+.brand strong { color: #0f172a; letter-spacing: .08em; }
+.brand img { width: 36px; height: 36px; }
+.hero { background: linear-gradient(120deg, #0f172a, #1e40af); }
+.btn.gold { background: #2563eb; color: #fff; border-color: #2563eb; }
+.btn.gold:hover { background: #1d4ed8; }
+.tag.gold { background: #eff6ff; color: #1d4ed8; }
+.nav-item.active { background: #eff6ff; color: #1d4ed8; }
+.workspace-label, .eyebrow { color: #2563eb; }
+.hero .eyebrow { color: #bfdbfe; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline-color: #2563eb; }
+.sidebar { overflow-y: auto; }
+@media (max-width: 550px) { .top-actions { gap: 4px; } .breadcrumb { font-size: 10px; } }

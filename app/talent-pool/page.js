@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import TalentList from "./TalentList";
+import TalentPoolNavigation from "@/components/TalentPoolNavigation";
 import PhotoCropper from "./PhotoCropper";
 import { BIDANG_MINAT_OPTIONS } from "@/lib/bidangMinat";
 import { useEmailGate } from "@/lib/emailGate";
@@ -232,9 +233,11 @@ export default function TalentPool() {
             <div className="hero">
                 <h1 className="hero-title">Talent Pool</h1>
                 <p className="hero-subtitle">
-                    Temukan talenta fresh graduate terbaik sesuai kebutuhan perusahaanmu
+                    Temukan talenta, bangun profil profesional, dan kembangkan kemampuan bersama mentor.
                 </p>
             </div>
+
+            <TalentPoolNavigation />
 
             <div style={{ padding: "3rem 2rem", maxWidth: "900px", margin: "0 auto" }}>
 
