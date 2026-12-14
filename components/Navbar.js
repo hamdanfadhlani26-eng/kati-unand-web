@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useAccount } from "@/components/AccountProvider";
 
 export default function Navbar() {
+  const { session, ready } = useAccount();
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -17,7 +20,7 @@ export default function Navbar() {
   // Tutup menu saat resize ke desktop
   useEffect(() => {
     function onResize() {
-      if (window.innerWidth > 768) setMenuOpen(false);
+      if (window.innerWidth > 1100) setMenuOpen(false);
     }
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
@@ -52,12 +55,12 @@ export default function Navbar() {
           margin: "0 auto",
         }}>
           {/* Brand */}
-          <a href="/" style={{ display: "flex", alignItems: "center", gap: "0.5rem", textDecoration: "none" }}>
+          <Link href="/" style={{ display: "flex", alignItems: "center", gap: "0.5rem", textDecoration: "none" }}>
             <img src="/logo-alumnova.png" alt="Logo Alumnova" style={{ height: "36px", objectFit: "contain" }} />
             <span style={{ fontWeight: 800, fontSize: "0.95rem", color: "#0f172a", letterSpacing: "0.05em" }}>
               ALUMNOVA
             </span>
-          </a>
+          </Link>
 
           {/* Desktop links */}
           <div style={{
@@ -81,6 +84,10 @@ export default function Navbar() {
               );
             })}
           </div>
+
+          <Link href={session ? "/talent-pool/edit" : "/talent-pool"} onClick={() => setMenuOpen(false)} style={{ color: "#1d4ed8", background: "#eff6ff", padding: "8px 12px", borderRadius: "8px", fontWeight: 700, fontSize: "0.82rem", textDecoration: "none", whiteSpace: "nowrap" }}>
+            {!ready ? "Akun" : session ? "Akun saya" : "Masuk"}
+          </Link>
 
           {/* Hamburger button — mobile only */}
           <button
@@ -151,7 +158,7 @@ export default function Navbar() {
 
       {/* CSS untuk show/hide desktop vs mobile */}
       <style jsx global>{`
-        @media (max-width: 768px) {
+        @media (max-width: 1100px) {
           .navbar-desktop-links {
             display: none !important;
           }
@@ -159,7 +166,7 @@ export default function Navbar() {
             display: flex !important;
           }
         }
-        @media (min-width: 769px) {
+        @media (min-width: 1101px) {
           .navbar-mobile-menu {
             display: none !important;
           }

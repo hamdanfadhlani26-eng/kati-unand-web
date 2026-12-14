@@ -24,7 +24,7 @@ export default function ServiceDetailPage({ params }) {
     const { slug } = use(params);
     const item = getServiceBySlug(slug);
 
-    const { isUnlocked, checking, submitEmail } = useEmailGate("services");
+    const { isUnlocked, checking } = useEmailGate("services");
 
     if (!item) return notFound();
 
@@ -36,7 +36,6 @@ export default function ServiceDetailPage({ params }) {
         return (
             <EmailGateScreen
                 page="services"
-                onUnlock={submitEmail}
                 title={`Akses Detail: ${item.title}`}
                 description={`Masukkan emailmu untuk melihat detail lengkap, harga, dan cara memesan produk "${item.title}" dari tim Alumnova.`}
             />

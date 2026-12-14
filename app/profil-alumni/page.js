@@ -113,7 +113,7 @@ const emptyDirectoryForm = {
 };
 
 export default function JaringanAlumni() {
-    const { isUnlocked, checking, submitEmail } = useEmailGate("jaringan-alumni");
+    const { isUnlocked, checking } = useEmailGate("jaringan-alumni");
 
     // Main 3 tabs: 'unggulan', 'direktori', 'statistik'
     const [mainTab, setMainTab] = useState("unggulan");
@@ -438,7 +438,6 @@ export default function JaringanAlumni() {
         return (
             <EmailGateScreen
                 page="jaringan-alumni"
-                onUnlock={submitEmail}
                 title="Akses Jaringan Alumni"
                 description="Masukkan emailmu untuk menjelajahi direktori dan jejaring alumni nasional."
             />

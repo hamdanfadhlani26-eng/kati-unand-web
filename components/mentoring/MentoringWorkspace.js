@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import TalentPoolNavigation from "@/components/TalentPoolNavigation";
 import { loadMentoring, mentoringAction, readableError, STATUS, ACTION_LABELS, formatDate, isClosed, safeLink, privateFileUrl, downloadAppreciation } from "@/lib/mentoring";
 import AccountGate from "./AccountGate";
+import { useAccount } from "@/components/AccountProvider";
 import { Dialog, ActionForm, ProfileForm, ProgramForm } from "./Forms";
 import styles from "./Mentoring.module.css";
 
@@ -18,9 +19,11 @@ function ExternalLink({ url, children }) { const href = safeLink(url); return hr
 function Empty({ children }) { return <div className={styles.empty}>{children}</div>; }
 
 export default function MentoringWorkspace({ initialView = "overview" }) {
-    const [session, setSession] = useState(null);
-    const [authReady, setAuthReady] = useState(false);
-    const [recovery, setRecovery] = useState(false);
+    const { session, ready } = useAccount();
+    return <Workspace key={session?.user?.id || "guest"} initialView={initialView} session={session} authReady={ready} />;
+}
+
+function Workspace({ initialView, session, authReady }) {
     const [data, setData] = useState(null);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
@@ -30,23 +33,6 @@ export default function MentoringWorkspace({ initialView = "overview" }) {
     const [modalError, setModalError] = useState("");
     const [fileLink, setFileLink] = useState(null);
     const [search, setSearch] = useState("");
-
-    useEffect(() => {
-        let active = true;
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((event, next) => {
-            if (!active) return;
-            setSession(next); setAuthReady(true);
-            if (event === "SIGNED_OUT") { setData(null); setFileLink(null); setModal(null); }
-            if (event === "PASSWORD_RECOVERY") setRecovery(true);
-        });
-        supabase.auth.getSession().then(({ data: result, error: authError }) => {
-            if (!active) return;
-            setSession(result.session); setAuthReady(true);
-            if (authError) setError(readableError(authError));
-            if (new URLSearchParams(window.location.search).get("recovery") === "1") setRecovery(true);
-        });
-        return () => { active = false; subscription.unsubscribe(); };
-    }, []);
 
     const refresh = useCallback(async () => {
         const next = await loadMentoring(); setData(next); setError(""); return next;
@@ -219,7 +205,7 @@ export default function MentoringWorkspace({ initialView = "overview" }) {
         <TalentPoolNavigation active="mentoring" />
         <main className={styles.workspace}>
             {error && <p className={styles.error} role="alert">{error}</p>}
-            {!authReady ? <Empty>Memeriksa akun…</Empty> : !session || recovery ? <AccountGate recovery={!!session && recovery} onRecovered={() => { setRecovery(false); window.history.replaceState(null, "", window.location.pathname); setNotice("Kata sandi berhasil diperbarui."); }} /> : <>
+            {!authReady ? <Empty>Memeriksa akun…</Empty> : !session ? <AccountGate /> : <>
                 <div className={styles.accountBar}><div><strong>{data?.profile?.nama || user.email}</strong><span>{user.email}</span></div><div className={styles.actions}><button className={styles.secondary} disabled={busy} onClick={() => refresh().catch(err => setError(readableError(err)))}>Muat ulang</button><button className={styles.link} onClick={signOut}>Keluar</button></div></div>
                 {notice && <p className={styles.success} role="status">{notice}</p>}
                 {fileLink && <div className={styles.notice}><a href={fileLink} target="_blank" rel="noopener noreferrer">Buka / unduh lampiran privat</a><span> · Tautan berlaku 60 detik.</span><button className={styles.link} onClick={() => setFileLink(null)}>Tutup</button></div>}

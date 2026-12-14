@@ -1,6 +1,7 @@
 import { Plus_Jakarta_Sans, IBM_Plex_Mono, Instrument_Serif } from "next/font/google";
 import "./globals.css";
 import Navbar from "@/components/Navbar";
+import AccountProvider from "@/components/AccountProvider";
 
 const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -41,9 +42,11 @@ export default function RootLayout({ children }) {
   return (
     <html lang="id" className={`${jakarta.variable} ${plexMono.variable} ${instrumentSerif.variable}`}>
       <body>
-        <Navbar />
-        <main>{children}</main>
-        <Footer />
+        <AccountProvider>
+          <Navbar />
+          <main>{children}</main>
+          <Footer />
+        </AccountProvider>
       </body>
     </html>
   );

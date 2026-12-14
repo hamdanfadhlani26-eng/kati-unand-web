@@ -8,9 +8,9 @@ import EmailGateScreen from "@/components/EmailGateScreen";
 import styles from "@/components/mentoring/Mentoring.module.css";
 
 export default function TalentPool() {
-    const { isUnlocked, checking, submitEmail } = useEmailGate("talent-pool");
+    const { isUnlocked, checking } = useEmailGate("talent-pool");
     if (checking) return <div style={{ minHeight: "60vh" }} />;
-    if (!isUnlocked) return <EmailGateScreen page="talent-pool" onUnlock={submitEmail} />;
+    if (!isUnlocked) return <EmailGateScreen page="talent-pool" />;
 
     return <div className={styles.page}>
         <header className={styles.header}><p className={styles.eyebrow}>ALUMNOVA TALENT POOL</p><h1>Temukan talenta. Bangun peluang.</h1><p>Profil profesional dan jejaring untuk langkah karier berikutnya.</p></header>

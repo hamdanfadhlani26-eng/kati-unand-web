@@ -291,7 +291,7 @@ function JobCard({ job, index, onShare }) {
 
 /* ── Main Page ── */
 export default function JobPostPage() {
-  const { isUnlocked, checking, submitEmail } = useEmailGate("job-post");
+  const { isUnlocked, checking } = useEmailGate("job-post");
 
   const [form, setForm] = useState({
     nama_poster: "", judul_posisi: "", nama_perusahaan: "",
@@ -423,7 +423,7 @@ export default function JobPostPage() {
 
   // Tampilkan gate jika belum unlock
   if (checking) return <div style={{ minHeight: "60vh" }} />;
-  if (!isUnlocked) return <EmailGateScreen page="job-post" onUnlock={submitEmail} />;
+  if (!isUnlocked) return <EmailGateScreen page="job-post" />;
 
   return (
     <div style={{ minHeight: "100vh", background: "var(--bg)" }}>
