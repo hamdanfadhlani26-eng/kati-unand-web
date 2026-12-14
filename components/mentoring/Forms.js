@@ -63,7 +63,7 @@ export function ProfileForm({ profile, user, onSave, busy, error }) {
     }
     const fields = [["nama", "Nama lengkap", true], ["angkatan", "Angkatan"], ["no_hp", "Nomor HP", true], ["wa_number", "WhatsApp publik (format 628…)"], ["target_role", "Peran karier yang dituju"], ["linkedin_url", "LinkedIn", false, "url"], ["instagram_url", "Instagram", false, "url"]];
     return <form onSubmit={submit} className={styles.form}>
-        <div className={styles.notice}>Profil ini terhubung dengan akun <strong>{user.email}</strong>. Perubahan tersimpan di Talent Pool Alumnova.</div>
+        <div className={styles.notice}>Profil ini menggunakan email <strong>{user.email}</strong>. Perubahan tersimpan di Talent Pool Alumnova.</div>
         <div className={styles.formGrid}>{fields.map(([name, label, required, type]) => <label key={name}>{label}<input name={name} defaultValue={profile?.[name] || ""} type={type || "text"} required={required} maxLength={type === "url" ? 2000 : name === "nama" ? 150 : 100} /></label>)}
             <label>Tahap karier<select name="career_stage" defaultValue={profile?.career_stage || "Awal karier"}>{["Mahasiswa", "Awal karier", "Profesional", "Transisi karier", "Wirausaha"].map(v => <option key={v}>{v}</option>)}</select></label>
         </div>

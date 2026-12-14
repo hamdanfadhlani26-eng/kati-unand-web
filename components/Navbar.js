@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useAccount } from "@/components/AccountProvider";
 
 export default function Navbar() {
-  const { session, ready } = useAccount();
+  const { email, ready } = useAccount();
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -85,8 +85,8 @@ export default function Navbar() {
             })}
           </div>
 
-          <Link href={session ? "/talent-pool/edit" : "/talent-pool"} onClick={() => setMenuOpen(false)} style={{ color: "#1d4ed8", background: "#eff6ff", padding: "8px 12px", borderRadius: "8px", fontWeight: 700, fontSize: "0.82rem", textDecoration: "none", whiteSpace: "nowrap" }}>
-            {!ready ? "Akun" : session ? "Akun saya" : "Masuk"}
+          <Link href={email ? "/talent-pool/edit" : "/talent-pool"} onClick={() => setMenuOpen(false)} style={{ color: "#1d4ed8", background: "#eff6ff", padding: "8px 12px", borderRadius: "8px", fontWeight: 700, fontSize: "0.82rem", textDecoration: "none", whiteSpace: "nowrap" }}>
+            {!ready ? "Akun" : email ? "Profil saya" : "Masuk"}
           </Link>
 
           {/* Hamburger button — mobile only */}

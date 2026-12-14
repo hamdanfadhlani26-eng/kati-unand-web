@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { supabase } from "@/lib/supabase";
 import TalentPoolNavigation from "@/components/TalentPoolNavigation";
 import { loadMentoring, mentoringAction, readableError, STATUS, ACTION_LABELS, formatDate, isClosed, safeLink, privateFileUrl, downloadAppreciation } from "@/lib/mentoring";
 import AccountGate from "./AccountGate";
+import { ensureVisitorSession } from "@/lib/visitorSession";
 import { useAccount } from "@/components/AccountProvider";
 import { Dialog, ActionForm, ProfileForm, ProgramForm } from "./Forms";
 import styles from "./Mentoring.module.css";
@@ -19,11 +19,36 @@ function ExternalLink({ url, children }) { const href = safeLink(url); return hr
 function Empty({ children }) { return <div className={styles.empty}>{children}</div>; }
 
 export default function MentoringWorkspace({ initialView = "overview" }) {
-    const { session, ready } = useAccount();
-    return <Workspace key={session?.user?.id || "guest"} initialView={initialView} session={session} authReady={ready} />;
+    const { email, ready, leave } = useAccount();
+    return <VisitorWorkspace key={email || "visitor"} initialView={initialView} email={email} authReady={ready} leave={leave} />;
 }
 
-function Workspace({ initialView, session, authReady }) {
+function VisitorWorkspace({ initialView, email, authReady, leave }) {
+    const [session, setSession] = useState(null);
+    const [accessError, setAccessError] = useState("");
+    const [attempt, setAttempt] = useState(0);
+    useEffect(() => {
+        if (!authReady || !email) return;
+        let active = true;
+        ensureVisitorSession(email).then(next => {
+            if (active) { setSession(next); setAccessError(""); }
+        }).catch(err => { if (active) setAccessError(readableError(err)); });
+        return () => { active = false; };
+    }, [authReady, email, attempt]);
+    if (!authReady || !email || !session) return <div className={styles.page}>
+        <header className={styles.header}><p className={styles.eyebrow}>ALUMNOVA TALENT POOL</p><h1>Pengalaman menjadi peluang.</h1><p>Profil profesional, mentoring, dan karya yang tumbuh bersama.</p></header>
+        <TalentPoolNavigation active="mentoring" />
+        <div className={styles.workspace}>
+            {!authReady ? <Empty>Memuat…</Empty> : !email ? <AccountGate /> : accessError ? <section className={styles.card}>
+                <p className={styles.error} role="alert">{accessError}</p>
+                <div className={styles.actions}><button className={styles.primary} onClick={() => { setAccessError(""); setAttempt(value => value + 1); }}>Coba lagi</button><Link href="/talent-pool" className={styles.link}>Kembali ke Talent Pool</Link></div>
+            </section> : <Empty>Menyiapkan ruang mentoring…</Empty>}
+        </div>
+    </div>;
+    return <Workspace key={session.user.id} initialView={initialView} session={session} leave={leave} />;
+}
+
+function Workspace({ initialView, session, leave }) {
     const [data, setData] = useState(null);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
@@ -61,8 +86,7 @@ function Workspace({ initialView, session, authReady }) {
         } finally { setBusy(false); }
     }
     async function signOut() {
-        const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
-        if (signOutError) setError(readableError(signOutError));
+        try { await leave(); } catch (err) { setError(readableError(err)); }
     }
     async function showFile(path) {
         try { setFileLink(await privateFileUrl(path)); } catch (err) { setError(readableError(err)); }
@@ -205,8 +229,8 @@ function Workspace({ initialView, session, authReady }) {
         <TalentPoolNavigation active="mentoring" />
         <main className={styles.workspace}>
             {error && <p className={styles.error} role="alert">{error}</p>}
-            {!authReady ? <Empty>Memeriksa akun…</Empty> : !session ? <AccountGate /> : <>
-                <div className={styles.accountBar}><div><strong>{data?.profile?.nama || user.email}</strong><span>{user.email}</span></div><div className={styles.actions}><button className={styles.secondary} disabled={busy} onClick={() => refresh().catch(err => setError(readableError(err)))}>Muat ulang</button><button className={styles.link} onClick={signOut}>Keluar</button></div></div>
+            {<>
+                <div className={styles.accountBar}><div><strong>{data?.profile?.nama || user.email}</strong><span>{user.email}</span>{user.is_anonymous && <p className={styles.muted}>Akses isian tersimpan di browser ini. Keluar atau menghapus data browser mengakhiri akses.</p>}</div><div className={styles.actions}><button className={styles.secondary} disabled={busy} onClick={() => refresh().catch(err => setError(readableError(err)))}>Muat ulang</button><button className={styles.link} onClick={signOut}>Keluar</button></div></div>
                 {notice && <p className={styles.success} role="status">{notice}</p>}
                 {fileLink && <div className={styles.notice}><a href={fileLink} target="_blank" rel="noopener noreferrer">Buka / unduh lampiran privat</a><span> · Tautan berlaku 60 detik.</span><button className={styles.link} onClick={() => setFileLink(null)}>Tutup</button></div>}
                 {ready ? <><nav className={styles.tabs} aria-label="Ruang mentoring">{tabs.map(([key, label]) => <button key={key} onClick={() => { setView(key); setError(""); setNotice(""); }} aria-current={view === key ? "page" : undefined}>{label}</button>)}</nav>

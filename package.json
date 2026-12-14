@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test:mentoring": "node tests/mentoring/security.mjs",
-    "test:auth": "node tests/mentoring/browser.mjs"
+    "test:auth": "node tests/mentoring/visitor-browser.mjs",
+    "test:visitors": "node tests/mentoring/visitor-security.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.8",

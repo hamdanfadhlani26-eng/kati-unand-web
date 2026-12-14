@@ -4,27 +4,56 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
 const AccountContext = createContext(null);
+const EMAIL_KEY = "kati_gate_email";
+const TS_KEY = "kati_gate_ts";
+function savedEmail() {
+    try {
+        const email = localStorage.getItem(EMAIL_KEY)?.trim().toLowerCase();
+        const age = Date.now() - Number(localStorage.getItem(TS_KEY));
+        return email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && age >= 0 && age < 30 * 86400000 ? email : "";
+    } catch { return ""; }
+}
 
 export default function AccountProvider({ children }) {
-    const [account, setAccount] = useState({ session: null, ready: false, error: null });
-
+    const [account, setAccount] = useState({ session: null, email: "", ready: false, error: null });
     useEffect(() => {
         let active = true;
         let revision = 0;
         const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
             revision += 1;
-            if (active) setAccount({ session, ready: true, error: null });
+            if (active) setAccount(previous => ({ ...previous, session, email: savedEmail() || previous.email, ready: true, error: null }));
         });
         const initialRevision = revision;
         supabase.auth.getSession().then(({ data, error }) => {
-            if (active && revision === initialRevision) setAccount({ session: data.session, ready: true, error });
+            if (active && revision === initialRevision) setAccount({ session: data.session, email: savedEmail(), ready: true, error });
         }).catch(error => {
-            if (active && revision === initialRevision) setAccount({ session: null, ready: true, error });
+            if (active && revision === initialRevision) setAccount({ session: null, email: savedEmail(), ready: true, error });
         });
-        return () => { active = false; subscription.unsubscribe(); };
+        const changed = event => {
+            if (event.key === EMAIL_KEY || event.key === TS_KEY || event.key === null) setAccount(previous => ({ ...previous, email: savedEmail() }));
+        };
+        window.addEventListener("storage", changed);
+        return () => { active = false; subscription.unsubscribe(); window.removeEventListener("storage", changed); };
     }, []);
 
-    return <AccountContext.Provider value={account}>{children}</AccountContext.Provider>;
+    async function registerVisitor(value) {
+        const email = value.trim().toLowerCase();
+        if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Format email tidak valid.");
+        const page = window.location.pathname.replace(/^\//, "") || "beranda";
+        const { error } = await supabase.from("email_gate_log").insert({ email, page });
+        if (error) throw new Error("Email belum berhasil dicatat. Periksa koneksi lalu coba lagi.");
+        try { localStorage.setItem(EMAIL_KEY, email); localStorage.setItem(TS_KEY, String(Date.now())); } catch { /* Access still works in this tab. */ }
+        setAccount(previous => ({ ...previous, email, error: null }));
+    }
+
+    async function leave() {
+        const { error } = await supabase.auth.signOut({ scope: "local" });
+        if (error) throw error;
+        try { localStorage.removeItem(EMAIL_KEY); localStorage.removeItem(TS_KEY); localStorage.removeItem("kati_gate_gform_verified"); } catch {}
+        setAccount(previous => ({ ...previous, session: null, email: "", error: null }));
+    }
+
+    return <AccountContext.Provider value={{ ...account, registerVisitor, leave }}>{children}</AccountContext.Provider>;
 }
 
 export function useAccount() {
