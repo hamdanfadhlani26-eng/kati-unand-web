@@ -84,6 +84,7 @@ async function main(){
  check('Email is normalized and stored in real tracking table',logs.some(r=>r.email==='admin@example.test'&&r.page==='talent-pool'));
  check('Directory opens without creating an Auth account or sending email',guestRequests===0&&mailRequests===0);
  await mentoring();check('Mentoring opens directly using the saved visitor email',guestRequests===1&&mailRequests===0);
+ check('Real mentee dashboard starts with own empty summary',await evaluate(`document.querySelector('[data-mentee-kpi=status] strong').textContent==='Belum mengajukan'&&document.querySelector('[data-mentee-kpi=sessions] strong').textContent==='0'`));
  check('Typing admin email does not grant administrator controls',await evaluate(`!Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='Pengelola')`));
  await click('Profil saya');await wait(`!!document.querySelector('input[name=nama]')`);
  await evaluate(`Array.from(document.querySelectorAll('label')).find(label=>label.textContent==='Supply Chain & Logistics').querySelector('input').click()`);
@@ -141,7 +142,9 @@ async function main(){
  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
  await send('Page.reload');await wait(`!!document.querySelector('[data-kpi=sessions] strong')`);
  check('Dashboard KPI persists after reload',await evaluate(`Number(document.querySelector('[data-kpi=sessions] strong').textContent)===${priorSessions+1}`));
- await switchFixture('browser1','admin@example.test',originalSession);await click('Pengajuan mentor');
+ await switchFixture('browser1','admin@example.test',originalSession);
+ check('Real mentee dashboard shows only own mentor sessions',await evaluate(`document.querySelector('[data-mentee-kpi=sessions] strong').textContent==='1'&&document.body.innerText.includes('Browser session notes and next steps')&&!document.body.innerText.includes('Month boundary session')`));
+ await click('Pengajuan mentor');
  await evaluate(`document.querySelector('details').open=true`);
  check('Mentee sees saved session notes and meeting link without edit controls',await evaluate(`document.body.innerText.includes('Browser session notes and next steps')&&!!document.querySelector('a[href="https://meet.example.test/browser"]')&&!Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='Ubah jadwal')`));
  await click('Cari mentor');check('Accepted request replaces duplicate-apply button',await evaluate(`Array.from(document.querySelectorAll('article')).find(a=>a.textContent.includes('Supply Chain Mentor')).textContent.includes('Lihat pendampingan')`));

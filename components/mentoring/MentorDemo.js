@@ -1,30 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import MentorDashboard from "./MentorDashboard";
 import { Dialog, ActionForm } from "./Forms";
 import { fromWibInput, toWibInput } from "@/lib/mentoring";
-import { createMentorDemo, demoDashboard, updateMentorDemo, DEMO_STORAGE_KEY, DEMO_MENTOR } from "@/lib/mentorDemo.mjs";
+import { createMentorDemo, demoDashboard, updateMentorDemo, DEMO_MENTOR } from "@/lib/mentorDemo.mjs";
+import { useMentoringDemo } from "@/lib/useMentoringDemo";
 import styles from "./Mentoring.module.css";
 
 const notes = label => [{ name: "note", label, type: "textarea", maxLength: 2000 }];
 export default function MentorDemo() {
-    const [state, setState] = useState(null);
+    const { state, saveState } = useMentoringDemo();
     const [modal, setModal] = useState(null);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
     const [busy, setBusy] = useState(false);
     const [revision, setRevision] = useState(0);
-    useEffect(() => {
-        let saved;
-        try { saved = JSON.parse(localStorage.getItem(DEMO_STORAGE_KEY)); } catch {}
-        const next = saved?.version === 1 && Array.isArray(saved.mentorRequests) && Array.isArray(saved.mentorMeetings) && Array.isArray(saved.menteeProfiles) ? saved : createMentorDemo();
-        try { localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(next)); } catch {}
-        // Load the browser's presentation scenario after hydration.
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setState(next);
-    }, []);
     function open(config) { setError(""); setModal(config); }
     async function save(getPayload) {
         if (busy) return;
@@ -33,9 +25,7 @@ export default function MentorDemo() {
             const payload = await getPayload();
             if (modal.action === "meeting_save") payload.starts_at = fromWibInput(payload.starts_at);
             const next = modal.action === "reset" ? createMentorDemo() : updateMentorDemo(state, modal.action, modal.id, payload);
-            let persisted = true;
-            try { localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(next)); } catch { persisted = false; }
-            setState(next); setModal(null);
+            const persisted = saveState(next); setModal(null);
             if (modal.action === "reset") setRevision(value => value + 1);
             setNotice(persisted ? (modal.action === "reset" ? "Skenario demo kembali ke kondisi awal." : "Perubahan demo tersimpan di browser ini.") : "Perubahan berlaku di halaman ini. Browser tidak mengizinkan penyimpanan setelah muat ulang.");
         } catch (err) { setError(err.message); } finally { setBusy(false); }
@@ -49,8 +39,9 @@ export default function MentorDemo() {
     return <div className={styles.page}>
         <header className={styles.header}><p className={styles.eyebrow}>ALUMNOVA · DEMO MENTOR</p><h1>Ruang pendampingan alumni.</h1><p>Kenali mentee, arahkan langkah, dan pantau perkembangannya.</p></header>
         <div className={styles.workspace}>
+            <nav className={styles.tabs} aria-label="Sisi demo"><Link href="/talent-pool/mentoring/demo-mentee" className={styles.secondary}>Lihat Demo Mentee →</Link></nav>
             <div className={styles.notice}><strong>Akun contoh untuk presentasi.</strong> Semua nama dan kegiatan di halaman ini fiktif. Perubahan demo tersimpan di browser ini dan dapat direset.</div>
-            <div className={styles.accountBar}><div><strong>{DEMO_MENTOR.nama} · Mentor Demo</strong><span>{DEMO_MENTOR.email}</span><p className={styles.muted}>{DEMO_MENTOR.expertise}</p></div><div className={styles.actions}><button className={styles.secondary} disabled={!state || busy} onClick={() => open({ title: "Reset skenario demo", action: "reset", fields: [], consent: "Kembalikan data contoh dan hapus perubahan demo di browser ini.", submitLabel: "Reset demo" })}>Reset demo</button><Link href="/talent-pool/mentoring" className={styles.link}>Ke mentoring utama</Link></div></div>
+            <div className={styles.accountBar}><div><strong>{DEMO_MENTOR.nama} · Mentor Demo</strong><span>{DEMO_MENTOR.email}</span><p className={styles.muted}>{DEMO_MENTOR.expertise}</p></div><div className={styles.actions}><button className={styles.secondary} disabled={!state || busy} onClick={() => open({ title: "Reset skenario demo", action: "reset", fields: [], consent: "Kembalikan data awal demo mentor dan mentee serta hapus perubahan kedua sisi di browser ini.", submitLabel: "Reset demo" })}>Reset demo</button><Link href="/talent-pool/mentoring" className={styles.link}>Ke mentoring utama</Link></div></div>
             <details className={styles.card}><summary>Urutan presentasi singkat</summary><ol><li>Tunjukkan empat KPI dan dua pengajuan baru.</li><li>Buka profil Nadia, lalu terima pengajuannya.</li><li>Klik Nadia pada Mentee saya dan atur pertemuan.</li><li>Buka Salsa, tandai sesi yang sudah lewat sebagai terlaksana, lalu tulis catatan.</li><li>Selesaikan pendampingan dan lihat KPI berubah.</li><li>Gunakan Reset demo untuk mengulang dari awal.</li></ol></details>
             {notice && <p className={styles.success} role="status">{notice}</p>}
             {state ? <MentorDashboard key={revision} data={demoDashboard(state)} mentor={DEMO_MENTOR} userId={DEMO_MENTOR.user_id} busy={busy} onReview={review} onSchedule={schedule}

@@ -1,0 +1,49 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { formatDate, safeLink } from "@/lib/mentoring";
+import { menteeDashboard, MENTEE_STATUS } from "@/lib/menteeDashboard.mjs";
+import MentorMeetings from "./MentorMeetings";
+import styles from "./Mentoring.module.css";
+import dashboard from "./MenteeDashboard.module.css";
+
+export default function MenteeDashboard({ data, userId, onFind, onRequests }) {
+    const [selectedId, setSelectedId] = useState("");
+    const [now, setNow] = useState(() => Date.now());
+    useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(timer); }, []);
+    const { requests, selected, mentor, upcoming, history, pending, mentors, completedSessions } = menteeDashboard(data, userId, selectedId, now);
+    const name = selected?.mentor_name || "Mentor Alumnova";
+    const next = upcoming[0];
+    const url = safeLink(next?.meeting_url);
+    const legacyUrl = selected?.status === "accepted" ? safeLink(selected.meeting_url) : null;
+    return <>
+        <header className={dashboard.intro}><div><span className={styles.eyebrow}>PENDAMPINGAN SAYA</span><h2>Dashboard Mentee</h2><p>Pantau mentor, jadwal, dan langkah pengembangan Anda.</p></div><button className={styles.secondary} onClick={onFind}>Cari mentor</button></header>
+        <div className={dashboard.kpis} aria-label="Ringkasan mentee">
+            <div className={dashboard.kpi} data-mentee-kpi="status"><span>Status pengajuan</span><strong>{pending ? `${pending} menunggu` : mentors ? "Diterima" : selected ? MENTEE_STATUS[selected.status] : "Belum mengajukan"}</strong><small>{pending ? "Menunggu keputusan mentor atau pengelola" : mentors ? "Pendampingan Anda sudah aktif" : "Pilih mentor yang sesuai minat Anda"}</small></div>
+            <div className={dashboard.kpi} data-mentee-kpi="mentors"><span>Mentor pendamping</span><strong>{mentors}</strong><small>Mentor dengan pendampingan aktif</small></div>
+            <div className={dashboard.kpi} data-mentee-kpi="sessions"><span>Sesi diikuti</span><strong>{data.dashboardAvailable ? completedSessions : "—"}</strong><small>Sesi yang sudah dicatat terlaksana oleh mentor</small></div>
+        </div>
+        {requests.length > 1 && <label className={dashboard.selector}>Pendampingan yang ditampilkan<select value={selected.id} onChange={event => setSelectedId(event.target.value)}>{requests.map(r => <option key={r.id} value={r.id}>{r.mentor_name || "Mentor Alumnova"} · {r.interest} · {MENTEE_STATUS[r.status]}</option>)}</select></label>}
+        {!selected ? <section className={`${styles.card} ${dashboard.empty}`}><h3>Mulai perjalanan bersama mentor</h3><p>Pilih mentor berdasarkan minat, ceritakan tujuan Anda, lalu ajukan pendampingan. Setelah diterima, jadwal dan catatan mentor muncul di sini.</p><button className={styles.primary} onClick={onFind}>Temukan mentor yang cocok</button></section> : <>
+            <div className={dashboard.columns}>
+                <section className={styles.card} aria-label="Mentor saya"><div className={styles.sectionHead}><h3>Mentor saya</h3><span className={styles.status} data-status={selected.status}>{MENTEE_STATUS[selected.status]}</span></div>
+                    <div className={dashboard.identity}><span className={dashboard.avatar} aria-hidden="true">{name.split(/\s+/).slice(0, 2).map(part => part[0]).join("")}</span><div><h3>{name}</h3><p className={styles.muted}>{mentor?.expertise || selected.interest}</p></div></div>
+                    <dl><dt>Tujuan pendampingan</dt><dd>{selected.goal}</dd><dt>Bidang yang dikembangkan</dt><dd>{selected.interest}</dd></dl>
+                    {selected.review_note && <blockquote>{selected.review_note}</blockquote>}
+                    <button className={styles.link} onClick={onRequests}>Lihat detail pengajuan</button>
+                </section>
+                <section className={styles.card} aria-label="Pertemuan berikutnya"><h3>Pertemuan berikutnya</h3>
+                    {next ? <><p className={dashboard.next}>{formatDate(next.starts_at)}</p><p>Bersama {name}</p>{url ? <a className={styles.primary} href={url} target="_blank" rel="noopener noreferrer">Buka pertemuan</a> : <p className={styles.muted}>Tautan pertemuan belum ditambahkan mentor.</p>}{upcoming.length > 1 && <details><summary>{upcoming.length - 1} jadwal lainnya</summary><MentorMeetings meetings={upcoming.slice(1)} /></details>}</>
+                        : <p>{selected.status === "pending" ? "Jadwal akan tersedia setelah pengajuan Anda diterima dan mentor mengatur pertemuan." : selected.status === "completed" ? "Pendampingan sudah selesai. Anda tetap dapat membaca riwayat dan catatan sesi." : selected.status === "accepted" ? "Belum ada jadwal pertemuan mendatang. Sepakati waktu bersama mentor Anda." : "Belum ada pendampingan aktif. Anda dapat memilih mentor kembali."}</p>}
+                    {!next && selected.status === "accepted" && selected.schedule_note && <p><strong>Kesepakatan awal:</strong> {selected.schedule_note}</p>}
+                    {!next && legacyUrl && <a href={legacyUrl} target="_blank" rel="noopener noreferrer" className={styles.link}>Buka pertemuan yang disepakati</a>}
+                    {!data.dashboardAvailable && <p className={styles.muted}>Pencatatan jadwal dan sesi sedang disiapkan.</p>}
+                </section>
+            </div>
+            <section className={dashboard.history} aria-label="Riwayat sesi dan catatan mentor"><h3>Riwayat sesi & catatan mentor</h3><p className={styles.muted}>Baca hasil pembahasan dan tindak lanjut dari mentor Anda.</p>
+                {history.map(meeting => <MentorMeetings key={meeting.id} meetings={[meeting]} />)}
+                {!history.length && <div className={styles.empty}>{data.dashboardAvailable ? "Belum ada sesi yang dicatat terlaksana. Catatan akan muncul setelah mentor menyimpannya." : "Riwayat sesi akan tersedia setelah pencatatan sesi diaktifkan."}</div>}
+            </section>
+        </>}
+    </>;
+}

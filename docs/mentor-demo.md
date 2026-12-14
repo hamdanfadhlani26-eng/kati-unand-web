@@ -1,5 +1,7 @@
 # Presentasi sisi mentor
 
+Demo mentor sekarang tersambung ke [demo mentee](mentee-dashboard.md) di browser yang sama. Gunakan tautan Lihat Demo Mentee untuk memperlihatkan dampak keputusan dan catatan mentor. Reset dari salah satu sisi mengembalikan seluruh skenario bersama.
+
 Buka https://alumnova.vercel.app/talent-pool/mentoring/demo-mentor langsung, tanpa email, password, atau OTP. Identitas contoh: **Arif Pratama — Mentor Demo**, `mentor.demo@example.com`. Email ini hanya label fiktif, bukan kredensial akun Supabase.
 
 Halaman memakai komponen Dashboard Mentor yang sama dengan layanan utama, dengan skenario lokal yang terpisah. Semua nama, profil, dan kegiatan adalah fiktif. Tidak ada akun, pesan, atau data contoh yang dibuat di Supabase. Demo dapat digunakan tanpa aktivasi SQL dashboard produksi. Halaman diberi noindex.

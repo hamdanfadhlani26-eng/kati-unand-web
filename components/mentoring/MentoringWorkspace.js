@@ -12,6 +12,7 @@ import MentorDirectory from "./MentorDirectory";
 import MentorRequests from "./MentorRequests";
 import MentorForm from "./MentorForm";
 import MentorDashboard from "./MentorDashboard";
+import MenteeDashboard from "./MenteeDashboard";
 import styles from "./Mentoring.module.css";
 
 const text = (name, label, maxLength = 200) => ({ name, label, maxLength });
@@ -243,13 +244,7 @@ function Workspace({ initialView, session, leave }) {
             onWithdraw={request => open({ title: "Batalkan pengajuan mentor", action: "request_withdraw", id: request.id, fields: [], consent: "Saya ingin membatalkan pengajuan atau pendampingan ini." })}
             onComplete={finishMentoring} />;
         if (view === "profile") return <section className={styles.card}><h2>Profil Talent Pool saya</h2><ProfileForm key={data.profile?.updated_at || "new"} profile={data.profile} user={user} busy={busy} error={error} onSave={payload => run("profile_save", null, payload, false)} /></section>;
-        if (view === "overview") return <>
-            <section className={styles.hero}><span className={styles.eyebrow}>TUMBUH BERSAMA ALUMNOVA</span><h2>Langkah berikutnya,<br />dimulai dari pengalamanmu.</h2><p>{data.profile?.mentoring_goal || "Lengkapi minat, pilih mentor yang sesuai, dan ajukan tujuan pendampingan Anda."}</p><button className={styles.whiteButton} onClick={() => setView("mentors")}>Cari mentor yang cocok →</button></section>
-            <div className={styles.metrics}>{[[data.mentors.filter(m => m.status === "approved").length, "Mentor aktif"], [mine.filter(e => e.status === "active").length + (data.mentorRequests || []).filter(r => r.participant_id === user.id && r.status === "accepted").length, "Pendampingan aktif"], [data.projects.filter(p => p.status === "completed").length, "Proyek selesai"], [data.evidence.filter(e => e.owner_id === user.id).length, "Bukti portofolio"]].map(([value, label]) => <div key={label}><strong>{value}</strong><span>{label}</span></div>)}</div>
-            <div className={styles.sectionHead}><h2>Program untuk pengembanganmu</h2><button className={styles.link} onClick={() => setView("programs")}>Lihat semua program →</button></div>
-            <div className={styles.grid}>{data.programs.filter(p => p.status === "published" && !isClosed(p)).slice(0, 4).map(programCard)}</div>
-            {!data.programs.some(p => p.status === "published" && !isClosed(p)) && <Empty>Belum ada program cohort yang membuka pendaftaran. Anda tetap dapat mengajukan pendampingan langsung. <button className={styles.link} onClick={() => setView("mentors")}>Cari mentor →</button></Empty>}
-        </>;
+        if (view === "overview" || view === "mentee") return <MenteeDashboard data={data} userId={user.id} onFind={() => setView("mentors")} onRequests={() => setView("mentorRequests")} />;
         if (view === "programs") return <>
             <div className={styles.sectionHead}><div><h2>Program & mentor</h2><p className={styles.muted}>Pilih program berdasarkan tujuan, jadwal, dan kesiapan Anda.</p></div><div className={styles.actions}>{ownMentor?.status === "approved" ? <button className={styles.primary} onClick={() => open({ type: "program", title: "Susun program mentoring" })}>Buat program</button> : <button className={styles.secondary} onClick={() => data.profile ? mentorApplication() : setView("profile")}>{ownMentor ? "Perbarui pendaftaran mentor" : "Daftar sebagai mentor"}</button>}</div></div>
             {ownMentor && <div className={styles.notice}><Status value={ownMentor.status} /><p>{ownMentor.review_note || "Pendaftaran mentor Anda akan ditinjau pengelola."}</p></div>}
@@ -275,7 +270,8 @@ function Workspace({ initialView, session, leave }) {
         return null;
     }
 
-    const tabs = [["overview", ownMentor?.status === "approved" ? "Dashboard Mentor" : "Ringkasan"], ["mentors", "Cari mentor"], ["mentorRequests", "Pengajuan mentor"], ["programs", "Program & mentor"], ["enrollments", "Pendaftaran"], ["projects", "Proyek & webinar"], ["evidence", "Portofolio"], ["plan", "Rencana saya"], ["profile", "Profil saya"]];
+    const tabs = [["overview", ownMentor?.status === "approved" ? "Dashboard Mentor" : "Dashboard Mentee"], ["mentors", "Cari mentor"], ["mentorRequests", "Pengajuan mentor"], ["programs", "Program & mentor"], ["enrollments", "Pendaftaran"], ["projects", "Proyek & webinar"], ["evidence", "Portofolio"], ["plan", "Rencana saya"], ["profile", "Profil saya"]];
+    if (ownMentor?.status === "approved") tabs.splice(1, 0, ["mentee", "Pendampingan saya"]);
     if (ready && data.isAdmin) tabs.push(["admin", "Pengelola"]);
     return <div className={styles.page}>
         <header className={styles.header}><p className={styles.eyebrow}>ALUMNOVA TALENT POOL</p><h1>Pengalaman menjadi peluang.</h1><p>Profil profesional, mentoring, dan karya yang tumbuh bersama.</p></header>
