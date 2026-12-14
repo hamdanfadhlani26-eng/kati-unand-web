@@ -11,7 +11,8 @@
     "test:auth": "node tests/mentoring/visitor-browser.mjs",
     "test:visitors": "node tests/mentoring/visitor-security.mjs",
     "test:mentors": "node tests/mentoring/matching.mjs && node tests/mentoring/selection-security.mjs",
-    "test:dashboard": "node tests/mentoring/dashboard-security.mjs"
+    "test:dashboard": "node tests/mentoring/dashboard-security.mjs",
+    "test:demo": "node tests/mentoring/demo-browser.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.8",
