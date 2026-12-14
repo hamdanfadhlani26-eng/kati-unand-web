@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { formatDate, safeLink } from "@/lib/mentoring";
+import MentorMeetings from "./MentorMeetings";
 import styles from "./Mentoring.module.css";
 
 const labels = { pending: "Menunggu persetujuan", accepted: "Pendampingan aktif", rejected: "Belum diterima", withdrawn: "Dibatalkan mentee", completed: "Pendampingan selesai" };
@@ -24,6 +25,7 @@ export default function MentorRequests({ data, userId, busy, onReview, onWithdra
                 {request.review_note && <blockquote>{request.review_note}</blockquote>}
                 {request.schedule_note && <p><strong>Kesepakatan jadwal:</strong> {request.schedule_note}</p>}
                 {meeting && request.status === "accepted" && <a href={meeting} target="_blank" rel="noopener noreferrer" className={styles.link}>Buka pertemuan</a>}
+                {data.dashboardAvailable && (data.mentorMeetings || []).some(item => item.request_id === request.id) && <details><summary>Jadwal & catatan sesi</summary><MentorMeetings meetings={data.mentorMeetings.filter(item => item.request_id === request.id)} /></details>}
                 <div className={styles.actions}>
                     {canReview && request.status === "pending" && <button className={styles.primary} disabled={busy} onClick={() => onReview(request)}>Tinjau pengajuan</button>}
                     {canReview && request.status === "accepted" && <button className={styles.secondary} disabled={busy} onClick={() => onComplete(request)}>Tandai selesai</button>}

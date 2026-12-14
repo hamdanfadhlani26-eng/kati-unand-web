@@ -1,4 +1,4 @@
-import {db,ids} from './selection-security.mjs';
+import {db,ids} from './dashboard-security.mjs';
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
 const cwd=fileURLToPath(new URL('../../',import.meta.url)),work=fs.mkdtempSync(path.join(os.tmpdir(),'alumnova-auth-test-'));
-let mailRequests=0,guestRequests=0,guestEnabled=true;
+let mailRequests=0,guestRequests=0,guestEnabled=true,dashboardEnabled=true;
 const fatalTimer=setTimeout(()=>{console.error('Browser test timeout');process.exit(1);},180000);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const server=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3021'],{cwd,windowsHide:true,stdio:['ignore','pipe','pipe']});
@@ -48,6 +48,11 @@ async function main(){
     await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[role?ids[role]:'']);await db.exec('set role '+(role?'authenticated':'anon'));
     if(url.pathname.endsWith('/rpc/mentoring_visitor_register'))response=(await db.query('select mentoring_visitor_register($1) as result',[payload.p_email])).rows[0].result;
     else if(url.pathname.endsWith('/rpc/mentoring_match_state'))response=(await db.query('select mentoring_match_state() as result')).rows[0].result;
+    else if(url.pathname.endsWith('/rpc/mentoring_dashboard_state')){
+      if(dashboardEnabled)response=(await db.query('select mentoring_dashboard_state() as result')).rows[0].result;
+      else {status=404;response={code:'PGRST202',message:'Could not find the function mentoring_dashboard_state'};}
+    }
+    else if(url.pathname.endsWith('/rpc/mentoring_dashboard_action'))response=(await db.query('select mentoring_dashboard_action($1,$2,$3::jsonb) as result',[payload.p_action,payload.p_id,JSON.stringify(payload.p_data)])).rows[0].result;
     else if(url.pathname.endsWith('/rpc/mentoring_match_action'))response=(await db.query('select mentoring_match_action($1,$2,$3::jsonb) as result',[payload.p_action,payload.p_id,JSON.stringify(payload.p_data)])).rows[0].result;
     else if(url.pathname.endsWith('/rpc/mentoring_state'))response=(await db.query('select mentoring_state() as result')).rows[0].result;
     else if(url.pathname.endsWith('/rpc/mentoring_action'))response=(await db.query('select mentoring_action($1,$2,$3::jsonb) as result',[payload.p_action,payload.p_id,JSON.stringify(payload.p_data)])).rows[0].result;
@@ -109,18 +114,55 @@ async function main(){
    await evaluate(`localStorage.setItem(${JSON.stringify(sessionKey)},${JSON.stringify(session)});localStorage.setItem('kati_gate_email',${JSON.stringify(email)});localStorage.setItem('kati_gate_ts',String(Date.now()));`);
    await send('Page.reload');await wait(`!!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Program & mentor')`);
  };
- await switchFixture('outsider','outsider@example.test');await click('Pengajuan mentor');
- await evaluate(`Array.from(document.querySelectorAll('article')).find(a=>a.textContent.includes('Browser supply chain request')).querySelector('button').click()`);
+ await switchFixture('outsider','outsider@example.test');
+ check('Approved mentor lands on four real KPI cards',await evaluate(`document.querySelectorAll('[data-kpi]').length===4&&document.querySelector('[data-kpi=pending] strong').textContent==='1'`));
+ await click('Lihat profil');await wait(`!!document.querySelector('[aria-label="Detail mentee"]')`);
+ check('Mentor sees selected mentee profile and purpose',await evaluate(`document.querySelector('[aria-label="Detail mentee"]').textContent.includes('Browser supply chain request')`));
+ await click('Terima');
  await wait(`!!document.querySelector('dialog[open]')`);
- await evaluate(`{const f=document.querySelector('dialog form');f.elements.note.value='Mentor accepts requested goals';f.elements.schedule_note.value='Saturday at 09.00 WIB';f.elements.meeting_url.value='https://meet.example.test/browser';f.requestSubmit();}`);
+ await evaluate(`{const f=document.querySelector('dialog form');f.elements.note.value='Mentor accepts requested goals';f.requestSubmit();}`);
  await wait(`document.body.innerText.includes('Mentor accepts requested goals')&&!document.querySelector('dialog[open]')`);
- check('Selected mentor reviews and accepts mentee in the browser',true);
+ check('Mentor accepts mentee before arranging a meeting',await evaluate(`document.querySelector('[data-kpi=active] strong').textContent.startsWith('1')`));
+ const priorSessions=await evaluate(`Number(document.querySelector('[data-kpi=sessions] strong').textContent)`);
+ const wibInput=stamp=>new Date(stamp+7*3600000).toISOString().slice(0,16);
+ for(const stamp of [Date.now()-600000,Date.now()+86400000]){
+   await click('Atur jadwal');await wait(`!!document.querySelector('dialog input[name=starts_at]')`);
+   await evaluate(`{const f=document.querySelector('dialog form');f.elements.starts_at.value=${JSON.stringify(wibInput(stamp))};f.elements.meeting_url.value='https://meet.example.test/browser';f.requestSubmit();}`);
+   await wait(`!document.querySelector('dialog[open]')`);
+ }
+ check('Scheduling alone does not increase completed session KPI',await evaluate(`Number(document.querySelector('[data-kpi=sessions] strong').textContent)===${priorSessions}`));
+ await click('Tandai sesi terlaksana');await wait(`!!document.querySelector('dialog textarea[name=note]')`);
+ await evaluate(`{const f=document.querySelector('dialog form');f.elements.note.value='Browser session notes and next steps';f.requestSubmit();}`);
+ await wait(`document.body.innerText.includes('Browser session notes and next steps')&&!document.querySelector('dialog[open]')`);
+ check('Marking a held session updates KPI once',await evaluate(`Number(document.querySelector('[data-kpi=sessions] strong').textContent)===${priorSessions+1}`));
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ check('Mobile mentor dashboard has no horizontal overflow',await evaluate(`document.documentElement.scrollWidth<=innerWidth`));
+ if(process.env.DASHBOARD_SCREENSHOT_PATH){const shot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});fs.writeFileSync(process.env.DASHBOARD_SCREENSHOT_PATH,Buffer.from(shot.data,'base64'));}
+ await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+ await send('Page.reload');await wait(`!!document.querySelector('[data-kpi=sessions] strong')`);
+ check('Dashboard KPI persists after reload',await evaluate(`Number(document.querySelector('[data-kpi=sessions] strong').textContent)===${priorSessions+1}`));
  await switchFixture('browser1','admin@example.test',originalSession);await click('Pengajuan mentor');
- check('Mentee sees the mentor decision and schedule',await evaluate(`document.body.innerText.includes('Pendampingan aktif')&&document.body.innerText.includes('Saturday at 09.00 WIB')&&!!document.querySelector('a[href="https://meet.example.test/browser"]')`));
+ await evaluate(`document.querySelector('details').open=true`);
+ check('Mentee sees saved session notes and meeting link without edit controls',await evaluate(`document.body.innerText.includes('Browser session notes and next steps')&&!!document.querySelector('a[href="https://meet.example.test/browser"]')&&!Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='Ubah jadwal')`));
  await click('Cari mentor');check('Accepted request replaces duplicate-apply button',await evaluate(`Array.from(document.querySelectorAll('article')).find(a=>a.textContent.includes('Supply Chain Mentor')).textContent.includes('Lihat pendampingan')`));
  await click('Pengajuan mentor');await click('Batalkan pengajuan');await wait(`!!document.querySelector('dialog[open]')`);
  await evaluate(`{const f=document.querySelector('dialog form');f.querySelector('input[type=checkbox]').checked=true;f.requestSubmit();}`);
  await wait(`document.body.innerText.includes('Dibatalkan mentee')&&!document.querySelector('dialog[open]')`);check('Mentee can cancel direct mentoring',true);
+ await dbQueue;await db.exec('reset role');
+ const savedMeetings=(await db.query('select s.status,s.note from mentoring_meetings s join mentoring_requests r on r.id=s.request_id where r.participant_id=$1',[ids.browser1])).rows;
+ check('Mentee cancellation preserves held session and cancels future meeting',savedMeetings.some(m=>m.status==='completed'&&m.note==='Browser session notes and next steps')&&savedMeetings.some(m=>m.status==='cancelled'));
+ await db.query("select set_config('request.jwt.claim.sub',$1,false)",[ids.participant]);await db.exec('set role authenticated');
+ const finalRequest=(await db.query("select mentoring_match_action('mentor_request',$1,$2::jsonb) as result",[ids.outsider,JSON.stringify({interest:'Logistics',goal:'Finish browser mentoring',availability:'Saturday'})])).rows[0].result.id;
+ await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[ids.outsider]);await db.exec('set role authenticated');
+ await db.query("select mentoring_match_action('request_review',$1,$2::jsonb)",[finalRequest,JSON.stringify({decision:'accepted',note:'Ready for completion'})]);
+ await switchFixture('outsider','outsider@example.test');
+ const completedBefore=await evaluate(`Number(document.querySelector('[data-kpi=completed] strong').textContent)`);
+ await evaluate(`document.querySelector('[aria-label="Mentee saya"] tbody button').click()`);await click('Selesaikan pendampingan');await wait(`!!document.querySelector('dialog[open]')`);
+ await evaluate(`{const f=document.querySelector('dialog form');f.elements.note.value='Browser mentoring goal achieved';f.querySelector('input[type=checkbox]').checked=true;f.requestSubmit();}`);
+ await wait(`!document.querySelector('dialog[open]')&&document.querySelector('[data-kpi=active] strong').textContent.startsWith('0')`);
+ check('Finishing mentorship updates active and completed KPI',await evaluate(`Number(document.querySelector('[data-kpi=completed] strong').textContent)===${completedBefore+1}`));
+ dashboardEnabled=false;await send('Page.reload');await wait(`document.body.innerText.includes('Pencatatan jadwal dan sesi sedang disiapkan')`);
+ check('Missing dashboard migration preserves existing mentoring access',await evaluate(`document.querySelector('[data-kpi=sessions] strong').textContent==='—'&&!!document.querySelector('[aria-label="Mentee saya"]')`));dashboardEnabled=true;
  await switchFixture('admin','admin@example.test');await click('Pengelola');await click('Daftarkan mentor');await wait(`!!document.querySelector('select[name=target_user_id]')`);
  await evaluate(`Array.from(document.querySelectorAll('dialog label')).find(label=>label.textContent==='PPIC').querySelector('input').click()`);
  await evaluate(`{const f=document.querySelector('dialog form');f.elements.target_user_id.value=${JSON.stringify(ids.admin)};f.elements.expertise.value='PPIC planning';f.elements.experience.value='Ten years production planning';f.elements.evidence_url.value='https://example.test/admin-mentor';f.elements.availability.value='Sunday afternoon';f.elements.consent.checked=true;f.requestSubmit();}`);

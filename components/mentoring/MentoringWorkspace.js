@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import TalentPoolNavigation from "@/components/TalentPoolNavigation";
-import { loadMentoring, mentoringAction, readableError, STATUS, ACTION_LABELS, formatDate, isClosed, safeLink, privateFileUrl, downloadAppreciation } from "@/lib/mentoring";
+import { loadMentoring, mentoringAction, readableError, STATUS, ACTION_LABELS, formatDate, toWibInput, fromWibInput, isClosed, safeLink, privateFileUrl, downloadAppreciation } from "@/lib/mentoring";
 import AccountGate from "./AccountGate";
 import { ensureVisitorSession } from "@/lib/visitorSession";
 import { useAccount } from "@/components/AccountProvider";
@@ -11,6 +11,7 @@ import { Dialog, ActionForm, ProfileForm, ProgramForm } from "./Forms";
 import MentorDirectory from "./MentorDirectory";
 import MentorRequests from "./MentorRequests";
 import MentorForm from "./MentorForm";
+import MentorDashboard from "./MentorDashboard";
 import styles from "./Mentoring.module.css";
 
 const text = (name, label, maxLength = 200) => ({ name, label, maxLength });
@@ -81,7 +82,9 @@ function Workspace({ initialView, session, leave }) {
         setBusy(true); setModalError(""); setError(""); setNotice("");
         let saved = false;
         try {
-            const payload = await getPayload(); await mentoringAction(action, id, payload); saved = true;
+            const payload = await getPayload();
+            if (action === "meeting_save") payload.starts_at = fromWibInput(payload.starts_at);
+            await mentoringAction(action, id, payload); saved = true;
             if (close) setModal(null);
             await refresh(); setNotice("Perubahan berhasil disimpan.");
             if (action === "mentor_request") setView("mentorRequests");
@@ -113,11 +116,35 @@ function Workspace({ initialView, session, leave }) {
             fields: [text("interest", "Bidang atau minat yang ingin dikembangkan", 150), area("goal", "Tujuan dan hasil yang diharapkan", 2000), area("availability", "Waktu yang tersedia untuk pendampingan (WIB)", 500)],
             consent: "Saya bersedia berkomunikasi dengan mentor dan mengikuti kesepakatan pendampingan.", submitLabel: "Kirim pengajuan" });
     }
-    function reviewMentorRequest(request) {
+    function reviewMentorRequest(request, decision) {
+        if (decision && data.dashboardAvailable) {
+            open({ title: `${decision === "accepted" ? "Terima" : "Tolak"} pengajuan ${request.participant_name || "mentee"}`, action: "request_review", id: request.id,
+                extra: { decision }, description: request.goal,
+                initial: { note: decision === "accepted" ? "Pendampingan diterima. Jadwal akan disepakati bersama." : "" },
+                fields: [area("note", "Catatan untuk mentee", 2000)], submitLabel: decision === "accepted" ? "Terima mentee" : "Tolak pengajuan" });
+            return;
+        }
         open({ title: "Tinjau pengajuan " + (request.participant_name || "mentee"), action: "request_review", id: request.id,
+            initial: { decision: decision || "accepted" },
             fields: [select("decision", "Keputusan", [["accepted", "Terima pendampingan"], ["rejected", "Belum dapat menerima"]]),
-                area("note", "Catatan untuk mentee", 2000), { ...area("schedule_note", "Kesepakatan jadwal (wajib jika diterima)", 1000), required: false },
+                area("note", "Catatan untuk mentee", 2000), { ...area("schedule_note", data.dashboardAvailable ? "Kesepakatan jadwal (opsional)" : "Kesepakatan jadwal (wajib jika diterima)", 1000), required: false },
                 { name: "meeting_url", label: "Tautan pertemuan (opsional)", type: "url", required: false, maxLength: 2000 }], submitLabel: "Simpan keputusan" });
+    }
+    function scheduleMeeting(request, meeting) {
+        open({ title: meeting ? "Ubah jadwal sesi" : `Atur jadwal: ${request.participant_name || "mentee"}`, action: "meeting_save", id: meeting?.id,
+            extra: { request_id: request.id }, initial: { starts_at: meeting ? toWibInput(meeting.starts_at) : "", meeting_url: meeting?.meeting_url || request.meeting_url || "" },
+            fields: [{ name: "starts_at", label: "Tanggal dan jam pertemuan (WIB)", type: "datetime-local" }, { name: "meeting_url", label: "Tautan pertemuan (opsional)", type: "url", required: false, maxLength: 2000 }], submitLabel: "Simpan jadwal" });
+    }
+    function completeMeeting(meeting) {
+        open({ title: "Catat sesi terlaksana", description: formatDate(meeting.starts_at), action: "meeting_complete", id: meeting.id,
+            fields: [area("note", "Hasil pembahasan dan tindak lanjut", 2000)], submitLabel: "Simpan catatan sesi" });
+    }
+    function cancelMeeting(meeting) {
+        open({ title: "Batalkan jadwal sesi", action: "meeting_cancel", id: meeting.id, description: formatDate(meeting.starts_at), fields: [], consent: "Batalkan sesi ini. Sesi tidak dihitung sebagai terlaksana." });
+    }
+    function finishMentoring(request) {
+        open({ title: "Selesaikan pendampingan", action: "request_complete", id: request.id,
+            fields: [area("note", "Hasil pendampingan dan tindak lanjut", 2000)], consent: "Pendampingan selesai. Jadwal yang belum terlaksana akan dibatalkan." });
     }
     function evidenceForm(item) {
         open({ title: item ? "Perbarui bukti portofolio" : "Tambah bukti portofolio", action: "evidence_save", id: item?.id, initial: item || {}, fields: [text("title", "Judul karya"), text("skill", "Kompetensi"), area("description", "Kontribusi dan hasil", 6000), urlField], upload: true, consent: "Saya memiliki izin membagikan bukti ini dan telah menghapus informasi rahasia." });
@@ -207,12 +234,14 @@ function Workspace({ initialView, session, leave }) {
     }
 
     function content() {
+        if (view === "overview" && ownMentor?.status === "approved") return <MentorDashboard data={data} mentor={ownMentor} userId={user.id} busy={busy}
+            onReview={reviewMentorRequest} onSchedule={scheduleMeeting} onMeetingComplete={completeMeeting} onMeetingCancel={cancelMeeting} onFinish={finishMentoring} />;
         if (view === "mentors") return <MentorDirectory data={data} userId={user.id} busy={busy}
             onProfile={() => setView("profile")} onRequests={() => setView("mentorRequests")} onRequest={requestMentor}
             onApply={() => data.profile ? mentorApplication() : setView("profile")} onPrograms={id => { setProgramMentor(id); setSearch(""); setView("programs"); }} />;
         if (view === "mentorRequests") return <MentorRequests data={data} userId={user.id} busy={busy} onFind={() => setView("mentors")} onReview={reviewMentorRequest}
             onWithdraw={request => open({ title: "Batalkan pengajuan mentor", action: "request_withdraw", id: request.id, fields: [], consent: "Saya ingin membatalkan pengajuan atau pendampingan ini." })}
-            onComplete={request => open({ title: "Selesaikan pendampingan", action: "request_complete", id: request.id, fields: [area("note", "Hasil pendampingan dan tindak lanjut", 2000)], consent: "Pendampingan ini telah selesai sesuai kesepakatan." })} />;
+            onComplete={finishMentoring} />;
         if (view === "profile") return <section className={styles.card}><h2>Profil Talent Pool saya</h2><ProfileForm key={data.profile?.updated_at || "new"} profile={data.profile} user={user} busy={busy} error={error} onSave={payload => run("profile_save", null, payload, false)} /></section>;
         if (view === "overview") return <>
             <section className={styles.hero}><span className={styles.eyebrow}>TUMBUH BERSAMA ALUMNOVA</span><h2>Langkah berikutnya,<br />dimulai dari pengalamanmu.</h2><p>{data.profile?.mentoring_goal || "Lengkapi minat, pilih mentor yang sesuai, dan ajukan tujuan pendampingan Anda."}</p><button className={styles.whiteButton} onClick={() => setView("mentors")}>Cari mentor yang cocok →</button></section>
@@ -246,7 +275,7 @@ function Workspace({ initialView, session, leave }) {
         return null;
     }
 
-    const tabs = [["overview", "Ringkasan"], ["mentors", "Cari mentor"], ["mentorRequests", "Pengajuan mentor"], ["programs", "Program & mentor"], ["enrollments", "Pendaftaran"], ["projects", "Proyek & webinar"], ["evidence", "Portofolio"], ["plan", "Rencana saya"], ["profile", "Profil saya"]];
+    const tabs = [["overview", ownMentor?.status === "approved" ? "Dashboard Mentor" : "Ringkasan"], ["mentors", "Cari mentor"], ["mentorRequests", "Pengajuan mentor"], ["programs", "Program & mentor"], ["enrollments", "Pendaftaran"], ["projects", "Proyek & webinar"], ["evidence", "Portofolio"], ["plan", "Rencana saya"], ["profile", "Profil saya"]];
     if (ready && data.isAdmin) tabs.push(["admin", "Pengelola"]);
     return <div className={styles.page}>
         <header className={styles.header}><p className={styles.eyebrow}>ALUMNOVA TALENT POOL</p><h1>Pengalaman menjadi peluang.</h1><p>Profil profesional, mentoring, dan karya yang tumbuh bersama.</p></header>

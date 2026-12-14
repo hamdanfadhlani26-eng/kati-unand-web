@@ -8,7 +8,7 @@ Mentee dapat memilih mentor yang sudah disetujui melalui tab **Cari mentor**, ke
 2. Pendaftaran mentor tetap melalui tiga tahap tinjauan. Hanya mentor berstatus `approved` muncul di daftar pilihan mentee.
 3. Daftar diurutkan berdasarkan kecocokan bidang dengan minat pada profil mentee. Pencocokan memakai label bidang dan kata kunci keahlian; bukan penilaian kualitas atau jaminan hasil. Pengguna dapat mencari nama/keahlian, menyaring bidang, dan memilih hanya mentor yang memiliki slot.
 4. Mentee memilih mentor, mengisi minat, tujuan, dan waktu yang tersedia. Pengajuan masuk ke **Pengajuan mentor**, hanya dapat dilihat mentee, mentor yang dituju, dan pengelola.
-5. Mentor atau pengelola menerima/menolak dengan catatan. Penerimaan membutuhkan kesepakatan jadwal; tautan pertemuan opsional hanya muncul bagi pihak yang berhak. Tidak ada email otomatis.
+5. Mentor atau pengelola menerima/menolak dengan catatan. Setelah [dashboard mentor](mentor-dashboard.md) diaktifkan, mentor dapat menerima terlebih dahulu lalu mengatur pertemuan. Sebelum migrasi dashboard, penerimaan masih membutuhkan kesepakatan jadwal. Tautan hanya muncul bagi pihak yang berhak; tidak ada email otomatis.
 6. Mentee dapat membatalkan. Mentor/pengelola dapat menandai selesai dengan hasil atau tindak lanjut. Riwayat tetap tersimpan; pendampingan selesai/batal membebaskan slot.
 
 Pendampingan langsung tidak otomatis membuat proyek/cohort, webinar, atau apresiasi. Fitur proyek terstruktur tetap tersedia melalui program mentoring.

@@ -14,6 +14,8 @@ Modul React di `components/mentoring/` menggantikan iframe dan tujuh aset demo. 
 
 ## Model data dan aturan akses
 
+Dashboard mentor sederhana menampilkan KPI, pengajuan, dan mentee dengan jadwal serta catatan sesi. Lihat [panduan dashboard mentor](mentor-dashboard.md) untuk aktivasi migrasi dan batas hitungan KPI.
+
 Identitas penyimpanan adalah `auth.users.id`, termasuk sesi anonim yang didaftarkan di `mentoring_visitors`. Email yang diketik hanya data tracking; tidak mengambil alih profil lama atau memberi hak admin. `talent_pool.user_id` unik menghubungkan profil lama ketika pengguna masuk dengan email yang sudah dikonfirmasi. Dua profil dengan email yang sama tidak dipilih secara acak; pengelola perlu merapikan duplikasi di database. Kolom dan baris alumni lama dipertahankan.
 
 Tabel `mentoring_*` menyimpan mentor, program, sesi, pendaftaran, proyek, milestone, versi hasil, ulasan, portofolio, pertanyaan, rencana, kehadiran, evaluasi, apresiasi, dan audit. Semua tabel memakai RLS tanpa akses mutasi langsung dari `anon` atau `authenticated`. RPC `mentoring_state` dan `mentoring_action` memeriksa sesi yang diizinkan, peran, kepemilikan, dan transisi status. Fungsi security-definer menggunakan search_path kosong dan nama objek berkualifikasi.
