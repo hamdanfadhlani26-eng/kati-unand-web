@@ -10,6 +10,7 @@ Modul React di `components/mentoring/` menggantikan iframe dan tujuh aset demo. 
 - `/talent-pool/edit`: sesi pengunjung dan editor profil pribadi.
 - `/talent-pool/mentoring`: program/mentor, pendaftaran, komitmen, proyek, webinar, portofolio, rencana, serta pengelolaan sesuai hak akun.
 - Portal admin lama menautkan ke pengelolaan baru. Password admin lama tidak memberikan akses ke tabel Talent Pool/mentoring.
+- Tab **Cari mentor** dan **Pengajuan mentor** menyediakan pemilihan berdasarkan minat serta pendampingan langsung. Lihat [alur dan aktivasi pemilihan mentor](mentor-selection.md); jalankan migrasi `20261214_mentor_selection.sql` setelah migrasi pengunjung.
 
 ## Model data dan aturan akses
 

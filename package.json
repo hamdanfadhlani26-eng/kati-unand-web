@@ -9,7 +9,8 @@
     "lint": "eslint",
     "test:mentoring": "node tests/mentoring/security.mjs",
     "test:auth": "node tests/mentoring/visitor-browser.mjs",
-    "test:visitors": "node tests/mentoring/visitor-security.mjs"
+    "test:visitors": "node tests/mentoring/visitor-security.mjs",
+    "test:mentors": "node tests/mentoring/matching.mjs && node tests/mentoring/selection-security.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.8",

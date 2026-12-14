@@ -1,4 +1,4 @@
-import {db,ids} from './visitor-security.mjs';
+import {db,ids} from './selection-security.mjs';
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
@@ -15,7 +15,7 @@ const browser=spawn(process.env.CHROME_PATH || 'C:/Users/Asus/AppData/Local/Goog
 let browserLog='';browser.stderr.on('data',d=>browserLog+=d);
 let socket;const checks=[],errors=[];let dbQueue=Promise.resolve();
 const guestEmails={};
-function userFor(role){return {id:ids[role],email:'',is_anonymous:true,aud:'authenticated',role:'authenticated',email_confirmed_at:null,created_at:'2026-01-01T00:00:00Z',app_metadata:{provider:'anonymous',providers:[]},user_metadata:{tracking_email:guestEmails[role]},identities:[]};}
+function userFor(role){const guest=role.startsWith('browser');return {id:ids[role],email:guest?'':role+'@example.test',is_anonymous:guest,aud:'authenticated',role:'authenticated',email_confirmed_at:guest?null:'2026-01-01T00:00:00Z',created_at:'2026-01-01T00:00:00Z',app_metadata:{provider:guest?'anonymous':'email',providers:[]},user_metadata:guest?{tracking_email:guestEmails[role]}:{},identities:[]};}
 function tokenFor(role){const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url');return `${encode({alg:'HS256',typ:'JWT'})}.${encode({sub:ids[role],email:role+'@example.test',aud:'authenticated',role:'authenticated',iat:Math.floor(Date.now()/1000),exp:Math.floor(Date.now()/1000)+3600})}.test`;}
 async function main(){
  for(let i=0;i<100;i++){try{await fetch('http://127.0.0.1:3021');break;}catch{await sleep(150);if(i===99)throw Error(serverLog);}}
@@ -47,6 +47,8 @@ async function main(){
    else if(url.pathname.startsWith('/rest/v1/')) {
     await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[role?ids[role]:'']);await db.exec('set role '+(role?'authenticated':'anon'));
     if(url.pathname.endsWith('/rpc/mentoring_visitor_register'))response=(await db.query('select mentoring_visitor_register($1) as result',[payload.p_email])).rows[0].result;
+    else if(url.pathname.endsWith('/rpc/mentoring_match_state'))response=(await db.query('select mentoring_match_state() as result')).rows[0].result;
+    else if(url.pathname.endsWith('/rpc/mentoring_match_action'))response=(await db.query('select mentoring_match_action($1,$2,$3::jsonb) as result',[payload.p_action,payload.p_id,JSON.stringify(payload.p_data)])).rows[0].result;
     else if(url.pathname.endsWith('/rpc/mentoring_state'))response=(await db.query('select mentoring_state() as result')).rows[0].result;
     else if(url.pathname.endsWith('/rpc/mentoring_action'))response=(await db.query('select mentoring_action($1,$2,$3::jsonb) as result',[payload.p_action,payload.p_id,JSON.stringify(payload.p_data)])).rows[0].result;
     else if(url.pathname.endsWith('/talent_directory'))response=(await db.query('select * from talent_directory')).rows;
@@ -79,12 +81,56 @@ async function main(){
  await mentoring();check('Mentoring opens directly using the saved visitor email',guestRequests===1&&mailRequests===0);
  check('Typing admin email does not grant administrator controls',await evaluate(`!Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='Pengelola')`));
  await click('Profil saya');await wait(`!!document.querySelector('input[name=nama]')`);
+ await evaluate(`Array.from(document.querySelectorAll('label')).find(label=>label.textContent==='Supply Chain & Logistics').querySelector('input').click()`);
  await evaluate(`{const f=document.querySelector('input[name=nama]').form;f.elements.nama.value='Browser Visitor';f.elements.no_hp.value='123';f.elements.consent.checked=true;f.requestSubmit();}`);
  await wait(`document.body.innerText.includes('Perubahan berhasil disimpan.')`);
  check('Guest profile saves to shared Talent Pool database',await evaluate(`document.body.innerText.includes('Browser Visitor')`));
  await click('Rencana saya');await click('Tambah langkah');await wait(`!!document.querySelector('dialog[open]')`);
  await evaluate(`document.querySelector('dialog input[name=title]').value='Visitor browser task';document.querySelector('dialog form').requestSubmit()`);
  await wait(`document.body.innerText.includes('Visitor browser task')`);check('Visitor mentoring task persists',true);
+
+ await click('Cari mentor');await wait(`document.body.innerText.includes('Temukan mentor yang cocok')`);
+ check('Mentor matching uses mentee profile interests',await evaluate(`document.querySelector('article h3').textContent==='Supply Chain Mentor'&&document.querySelector('article').textContent.includes('Sesuai minat: Supply Chain & Logistics')`));
+ check('Mentee sees availability and experience before choosing',await evaluate(`document.querySelector('article').textContent.includes('1 slot tersedia')&&document.querySelector('article').textContent.includes('Sabtu 09.00 WIB')`));
+ await evaluate(`{const input=document.querySelector('input[placeholder="Nama atau keahlian…"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'does-not-exist');input.dispatchEvent(new Event('input',{bubbles:true}));}`);
+ await wait(`document.body.innerText.includes('0 mentor ditemukan')`);check('Search has an explicit no-match state',true);
+ await evaluate(`{const input=document.querySelector('input[placeholder="Nama atau keahlian…"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'');input.dispatchEvent(new Event('input',{bubbles:true}));}`);
+ await wait(`!!document.querySelector('article')`);
+ await evaluate(`Array.from(document.querySelector('article').querySelectorAll('button')).find(b=>b.textContent==='Pilih mentor ini').click()`);
+ await wait(`!!document.querySelector('dialog[open]')`);
+ check('Chosen mentor and interest are carried into the request',await evaluate(`document.querySelector('dialog').textContent.includes('Supply Chain Mentor')&&document.querySelector('dialog input[name=interest]').value==='Supply Chain & Logistics'`));
+ await evaluate(`{const f=document.querySelector('dialog form');f.elements.goal.value='Browser supply chain request';f.elements.availability.value='Saturday morning WIB';f.querySelector('input[type=checkbox]').checked=true;f.requestSubmit();}`);
+ await wait(`document.body.innerText.includes('Browser supply chain request')&&!document.querySelector('dialog[open]')`);
+ check('Mentee request persists with pending status',await evaluate(`document.body.innerText.includes('Menunggu persetujuan')&&!Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='Tinjau pengajuan')`));
+ const sessionKey=await evaluate(`Object.keys(localStorage).find(key=>key.startsWith('sb-')&&key.endsWith('-auth-token'))`);
+ const originalSession=await evaluate(`localStorage.getItem(${JSON.stringify(sessionKey)})`);
+ const switchFixture=async(role,email,serialized)=>{
+   const session=serialized||JSON.stringify({access_token:tokenFor(role),refresh_token:'refresh-'+role,token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user:userFor(role)});
+   await evaluate(`localStorage.setItem(${JSON.stringify(sessionKey)},${JSON.stringify(session)});localStorage.setItem('kati_gate_email',${JSON.stringify(email)});localStorage.setItem('kati_gate_ts',String(Date.now()));`);
+   await send('Page.reload');await wait(`!!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Program & mentor')`);
+ };
+ await switchFixture('outsider','outsider@example.test');await click('Pengajuan mentor');
+ await evaluate(`Array.from(document.querySelectorAll('article')).find(a=>a.textContent.includes('Browser supply chain request')).querySelector('button').click()`);
+ await wait(`!!document.querySelector('dialog[open]')`);
+ await evaluate(`{const f=document.querySelector('dialog form');f.elements.note.value='Mentor accepts requested goals';f.elements.schedule_note.value='Saturday at 09.00 WIB';f.elements.meeting_url.value='https://meet.example.test/browser';f.requestSubmit();}`);
+ await wait(`document.body.innerText.includes('Mentor accepts requested goals')&&!document.querySelector('dialog[open]')`);
+ check('Selected mentor reviews and accepts mentee in the browser',true);
+ await switchFixture('browser1','admin@example.test',originalSession);await click('Pengajuan mentor');
+ check('Mentee sees the mentor decision and schedule',await evaluate(`document.body.innerText.includes('Pendampingan aktif')&&document.body.innerText.includes('Saturday at 09.00 WIB')&&!!document.querySelector('a[href="https://meet.example.test/browser"]')`));
+ await click('Cari mentor');check('Accepted request replaces duplicate-apply button',await evaluate(`Array.from(document.querySelectorAll('article')).find(a=>a.textContent.includes('Supply Chain Mentor')).textContent.includes('Lihat pendampingan')`));
+ await click('Pengajuan mentor');await click('Batalkan pengajuan');await wait(`!!document.querySelector('dialog[open]')`);
+ await evaluate(`{const f=document.querySelector('dialog form');f.querySelector('input[type=checkbox]').checked=true;f.requestSubmit();}`);
+ await wait(`document.body.innerText.includes('Dibatalkan mentee')&&!document.querySelector('dialog[open]')`);check('Mentee can cancel direct mentoring',true);
+ await switchFixture('admin','admin@example.test');await click('Pengelola');await click('Daftarkan mentor');await wait(`!!document.querySelector('select[name=target_user_id]')`);
+ await evaluate(`Array.from(document.querySelectorAll('dialog label')).find(label=>label.textContent==='PPIC').querySelector('input').click()`);
+ await evaluate(`{const f=document.querySelector('dialog form');f.elements.target_user_id.value=${JSON.stringify(ids.admin)};f.elements.expertise.value='PPIC planning';f.elements.experience.value='Ten years production planning';f.elements.evidence_url.value='https://example.test/admin-mentor';f.elements.availability.value='Sunday afternoon';f.elements.consent.checked=true;f.requestSubmit();}`);
+ await wait(`document.body.innerText.includes('PPIC planning')&&!document.querySelector('dialog[open]')`);check('Administrator registers an existing Talent Pool profile as a pending mentor',await evaluate(`document.body.innerText.includes('Didaftarkan oleh pengelola')`));
+ await switchFixture('browser1','admin@example.test',originalSession);await click('Cari mentor');
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ check('Mobile mentor directory has no horizontal overflow',await evaluate(`document.documentElement.scrollWidth<=innerWidth`));
+ const mentorShot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});fs.writeFileSync(path.join(work,'mentor-directory-mobile.png'),Buffer.from(mentorShot.data,'base64'));
+ if(process.env.MENTOR_SCREENSHOT_PATH)fs.writeFileSync(process.env.MENTOR_SCREENSHOT_PATH,Buffer.from(mentorShot.data,'base64'));
+ await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
  await send('Page.navigate',{url:'http://127.0.0.1:3021/talent-pool'});await wait(`document.body.innerText.includes('Temukan talenta. Bangun peluang.')`);
  check('Returning to directory does not ask for email again',await evaluate(`!document.querySelector('input[name=email]')`));
  await mentoring();await click('Rencana saya');check('Returning to mentoring reuses session and data',guestRequests===1&&await evaluate(`document.body.innerText.includes('Visitor browser task')`));
