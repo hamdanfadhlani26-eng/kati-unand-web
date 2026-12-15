@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import TalentPoolNavigation from "@/components/TalentPoolNavigation";
-import { loadMentoring, mentoringAction, readableError, STATUS, ACTION_LABELS, formatDate, toWibInput, fromWibInput, isClosed, safeLink, privateFileUrl, downloadAppreciation } from "@/lib/mentoring";
+import { loadMentoring, mentoringAction, readableError, STATUS, ACTION_LABELS, formatDate, fromWibInput, isClosed, safeLink, privateFileUrl, downloadAppreciation } from "@/lib/mentoring";
 import AccountGate from "./AccountGate";
 import { ensureVisitorSession } from "@/lib/visitorSession";
 import { useAccount } from "@/components/AccountProvider";
@@ -13,6 +13,8 @@ import MentorRequests from "./MentorRequests";
 import MentorForm from "./MentorForm";
 import MentorDashboard from "./MentorDashboard";
 import MenteeDashboard from "./MenteeDashboard";
+import { SessionWorkflowContext } from "./SessionWorkflow";
+import { scheduleSession, completeSession } from "@/lib/sessionForms";
 import styles from "./Mentoring.module.css";
 
 const text = (name, label, maxLength = 200) => ({ name, label, maxLength });
@@ -85,6 +87,7 @@ function Workspace({ initialView, session, leave }) {
         try {
             const payload = await getPayload();
             if (action === "meeting_save") payload.starts_at = fromWibInput(payload.starts_at);
+            if (action === "meeting_complete" && payload.task_due_at) payload.task_due_at = fromWibInput(payload.task_due_at);
             await mentoringAction(action, id, payload); saved = true;
             if (close) setModal(null);
             await refresh(); setNotice("Perubahan berhasil disimpan.");
@@ -132,16 +135,13 @@ function Workspace({ initialView, session, leave }) {
                 { name: "meeting_url", label: "Tautan pertemuan (opsional)", type: "url", required: false, maxLength: 2000 }], submitLabel: "Simpan keputusan" });
     }
     function scheduleMeeting(request, meeting) {
-        open({ title: meeting ? "Ubah jadwal sesi" : `Atur jadwal: ${request.participant_name || "mentee"}`, action: "meeting_save", id: meeting?.id,
-            extra: { request_id: request.id }, initial: { starts_at: meeting ? toWibInput(meeting.starts_at) : "", meeting_url: meeting?.meeting_url || request.meeting_url || "" },
-            fields: [{ name: "starts_at", label: "Tanggal dan jam pertemuan (WIB)", type: "datetime-local" }, { name: "meeting_url", label: "Tautan pertemuan (opsional)", type: "url", required: false, maxLength: 2000 }], submitLabel: "Simpan jadwal" });
+        open(scheduleSession(request, meeting, data.sessionWorkflowAvailable));
     }
     function completeMeeting(meeting) {
-        open({ title: "Catat sesi terlaksana", description: formatDate(meeting.starts_at), action: "meeting_complete", id: meeting.id,
-            fields: [area("note", "Hasil pembahasan dan tindak lanjut", 2000)], submitLabel: "Simpan catatan sesi" });
+        open(completeSession(meeting, data.sessionWorkflowAvailable));
     }
     function cancelMeeting(meeting) {
-        open({ title: "Batalkan jadwal sesi", action: "meeting_cancel", id: meeting.id, description: formatDate(meeting.starts_at), fields: [], consent: "Batalkan sesi ini. Sesi tidak dihitung sebagai terlaksana." });
+        open({ title: "Batalkan jadwal sesi", action: "meeting_cancel", id: meeting.id, extra: { schedule_version: meeting.schedule_version || 1 }, description: formatDate(meeting.starts_at), fields: [], consent: "Batalkan sesi ini. Sesi tidak dihitung sebagai terlaksana." });
     }
     function finishMentoring(request) {
         open({ title: "Selesaikan pendampingan", action: "request_complete", id: request.id,
@@ -273,7 +273,7 @@ function Workspace({ initialView, session, leave }) {
     const tabs = [["overview", ownMentor?.status === "approved" ? "Dashboard Mentor" : "Dashboard Mentee"], ["mentors", "Cari mentor"], ["mentorRequests", "Pengajuan mentor"], ["programs", "Program & mentor"], ["enrollments", "Pendaftaran"], ["projects", "Proyek & webinar"], ["evidence", "Portofolio"], ["plan", "Rencana saya"], ["profile", "Profil saya"]];
     if (ownMentor?.status === "approved") tabs.splice(1, 0, ["mentee", "Pendampingan saya"]);
     if (ready && data.isAdmin) tabs.push(["admin", "Pengelola"]);
-    return <div className={styles.page}>
+    return <SessionWorkflowContext.Provider value={{ available: data?.sessionWorkflowAvailable, userId: user.id, isAdmin: data?.isAdmin, requests: data?.mentorRequests || [], busy, open }}><div className={styles.page}>
         <header className={styles.header}><p className={styles.eyebrow}>ALUMNOVA TALENT POOL</p><h1>Pengalaman menjadi peluang.</h1><p>Profil profesional, mentoring, dan karya yang tumbuh bersama.</p></header>
         <TalentPoolNavigation active="mentoring" />
         <main className={styles.workspace}>
@@ -292,5 +292,5 @@ function Workspace({ initialView, session, leave }) {
         {ready && modal && <Dialog title={modal.title} onClose={() => { setModal(null); setModalError(""); }} busy={busy}>
             {modal.type === "mentor" ? <MentorForm initial={modal.mentor} candidates={modal.admin ? data.people.filter(person => !data.mentors.some(mentor => mentor.user_id === person.user_id && mentor.status === "approved")) : null} busy={busy} error={modalError} onSave={(target, payload) => run(modal.admin ? "mentor_register" : "mentor_apply", target, payload)} /> : modal.type === "program" ? <ProgramForm program={modal.program} sessions={modal.program ? sessionsOf(modal.program.id) : []} busy={busy} error={modalError} onSave={payload => run("program_save", modal.program?.id, payload)} /> : <ActionForm config={modal} userId={user.id} busy={busy} error={modalError} onSubmit={payload => run(modal.action, modal.id, payload)} />}
         </Dialog>}
-    </div>;
+    </div></SessionWorkflowContext.Provider>;
 }

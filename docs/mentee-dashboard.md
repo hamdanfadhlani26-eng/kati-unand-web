@@ -1,5 +1,7 @@
 # Dashboard mentee dan demo dua sisi
 
+Konfirmasi jadwal, pengiriman progres/hasil, dan masukan revisi kini mengikuti [alur sesi dan tindak lanjut](session-followup.md). Untuk layanan Supabase, fitur tersebut memerlukan migrasi `20261214_session_followup.sql`.
+
 Dashboard Mentee menjadi halaman awal bagi pengguna yang bukan mentor aktif. Mentor aktif juga dapat membuka sisi mentee lewat tab Pendampingan saya. Program/cohort, proyek, portofolio, dan menu sebelumnya tetap tersedia pada tab masing-masing.
 
 ## Isi

@@ -2,3 +2,5 @@
 @media(max-width:760px){.grid,.milestones{grid-template-columns:1fr}.workspace{padding:0 16px}.metrics{grid-template-columns:repeat(2,1fr)}.card{padding:20px}.hero{padding:28px}.formGrid{grid-template-columns:1fr}.session{align-items:flex-start;flex-direction:column}.dialog{padding:20px}.auth{padding:24px;margin:24px auto}.header{padding-top:100px}.sectionHead{gap:12px}.accountBar{padding-top:8px}}
 @media(prefers-reduced-motion:reduce){.page *,.dialog *{scroll-behavior:auto!important}}
 .search select{width:100%;min-height:43px;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:9px;padding:11px 12px;background:#fff;color:#0f172a;font:inherit;font-size:14px}.card h3{overflow-wrap:anywhere}
+
+.followup{margin-top:18px;padding:18px;background:#f8fafc;border:1px solid #dbe3ef;border-radius:12px;overflow-wrap:anywhere}.followup h4{margin:0}.followup p{font-size:13px}.followup .submission{margin-top:10px}

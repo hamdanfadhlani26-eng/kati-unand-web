@@ -1,4 +1,4 @@
-import {db,ids} from './dashboard-security.mjs';
+import {db,ids} from './followup-security.mjs';
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
@@ -128,12 +128,17 @@ async function main(){
  const wibInput=stamp=>new Date(stamp+7*3600000).toISOString().slice(0,16);
  for(const stamp of [Date.now()-600000,Date.now()+86400000]){
    await click('Atur jadwal');await wait(`!!document.querySelector('dialog input[name=starts_at]')`);
-   await evaluate(`{const f=document.querySelector('dialog form');f.elements.starts_at.value=${JSON.stringify(wibInput(stamp))};f.elements.meeting_url.value='https://meet.example.test/browser';f.requestSubmit();}`);
+   await evaluate(`{const f=document.querySelector('dialog form');f.elements.topic.value='Browser review CV';f.elements.starts_at.value=${JSON.stringify(wibInput(stamp))};f.elements.meeting_url.value='https://meet.example.test/browser';f.requestSubmit();}`);
    await wait(`!document.querySelector('dialog[open]')`);
  }
  check('Scheduling alone does not increase completed session KPI',await evaluate(`Number(document.querySelector('[data-kpi=sessions] strong').textContent)===${priorSessions}`));
+ await switchFixture('browser1','admin@example.test',originalSession);
+ await evaluate(`Array.from(document.querySelector('[aria-label="Sesi menunggu pencatatan"]').querySelectorAll('button')).find(b=>b.textContent==='Konfirmasi hadir').click()`);await wait(`!!document.querySelector('dialog[open]')`);
+ await evaluate(`{const f=document.querySelector('dialog form');f.querySelector('input[type=checkbox]').checked=true;f.requestSubmit();}`);await wait(`!document.querySelector('dialog[open]')`);
+ check('Mentee confirms actual session through secured RPC',await evaluate(`document.querySelector('[aria-label="Sesi menunggu pencatatan"]').textContent.includes('Bersedia hadir')`));
+ await switchFixture('outsider','outsider@example.test');await click('Browser Visitor');
  await click('Tandai sesi terlaksana');await wait(`!!document.querySelector('dialog textarea[name=note]')`);
- await evaluate(`{const f=document.querySelector('dialog form');f.elements.note.value='Browser session notes and next steps';f.requestSubmit();}`);
+ await evaluate(`{const f=document.querySelector('dialog form');f.elements.note.value='Browser session notes and next steps';f.elements.task_title.value='Revise browser CV';f.elements.task_due_at.value=${JSON.stringify(wibInput(Date.now()+172800000))};f.requestSubmit();}`);
  await wait(`document.body.innerText.includes('Browser session notes and next steps')&&!document.querySelector('dialog[open]')`);
  check('Marking a held session updates KPI once',await evaluate(`Number(document.querySelector('[data-kpi=sessions] strong').textContent)===${priorSessions+1}`));
  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
@@ -144,6 +149,11 @@ async function main(){
  check('Dashboard KPI persists after reload',await evaluate(`Number(document.querySelector('[data-kpi=sessions] strong').textContent)===${priorSessions+1}`));
  await switchFixture('browser1','admin@example.test',originalSession);
  check('Real mentee dashboard shows only own mentor sessions',await evaluate(`document.querySelector('[data-mentee-kpi=sessions] strong').textContent==='1'&&document.body.innerText.includes('Browser session notes and next steps')&&!document.body.innerText.includes('Month boundary session')`));
+ await click('Kirim progres & hasil');await wait(`!!document.querySelector('dialog[open]')`);await evaluate(`{const f=document.querySelector('dialog form');f.elements.note.value='CV improved but final bullet needs help';f.elements.result_url.value='https://example.test/browser-cv1';f.requestSubmit();}`);await wait(`!document.querySelector('dialog[open]')`);
+ await switchFixture('outsider','outsider@example.test');check('Mentor inbox contains submitted follow-up',await evaluate(`document.querySelector('[aria-label="Hasil menunggu tinjauan"]').textContent.includes('Revise browser CV')`));await click('Buka hasil');await click('Tinjau hasil mentee');await wait(`!!document.querySelector('dialog[open]')`);await evaluate(`{const f=document.querySelector('dialog form');f.elements.decision.value='revision';f.elements.note.value='Please quantify final bullet';f.requestSubmit();}`);await wait(`!document.querySelector('dialog[open]')`);
+ await switchFixture('browser1','admin@example.test',originalSession);await click('Kirim perbaikan');await wait(`!!document.querySelector('dialog[open]')`);await evaluate(`{const f=document.querySelector('dialog form');f.elements.note.value='All bullets quantified';f.elements.result_url.value='https://example.test/browser-cv2';f.requestSubmit();}`);await wait(`!document.querySelector('dialog[open]')`);
+ await switchFixture('outsider','outsider@example.test');await click('Buka hasil');await click('Tinjau hasil mentee');await wait(`!!document.querySelector('dialog[open]')`);await evaluate(`{const f=document.querySelector('dialog form');f.elements.note.value='CV now ready';f.requestSubmit();}`);await wait(`!document.querySelector('dialog[open]')`);
+ await switchFixture('browser1','admin@example.test',originalSession);check('Revision and final approval preserve four history entries',await evaluate(`document.body.innerText.includes('CV now ready')&&document.body.innerText.includes('Riwayat pengiriman & tinjauan (4)')`));
  await click('Pengajuan mentor');
  await evaluate(`document.querySelector('details').open=true`);
  check('Mentee sees saved session notes and meeting link without edit controls',await evaluate(`document.body.innerText.includes('Browser session notes and next steps')&&!!document.querySelector('a[href="https://meet.example.test/browser"]')&&!Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='Ubah jadwal')`));

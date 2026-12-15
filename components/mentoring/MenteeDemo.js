@@ -8,6 +8,7 @@ import { useMentoringDemo } from "@/lib/useMentoringDemo";
 import { createMentorDemo, DEMO_MENTOR } from "@/lib/mentorDemo.mjs";
 import { demoMentees, updateMenteeDemo } from "@/lib/menteeDemo.mjs";
 import styles from "./Mentoring.module.css";
+import { SessionWorkflowContext } from "./SessionWorkflow";
 
 const PROFILE_KEY = "alumnova-demo-mentee-profile";
 export default function MenteeDemo() {
@@ -30,7 +31,7 @@ export default function MenteeDemo() {
     const profile = profiles.find(p => p.user_id === userId);
     const requests = state.mentorRequests.filter(r => r.participant_id === userId).map(r => ({ ...r, created_at: r.created_at || new Date(state.createdAt).toISOString() }));
     const requestIds = new Set(requests.map(r => r.id));
-    const data = { mentorRequests: requests, mentorMeetings: state.mentorMeetings.filter(m => requestIds.has(m.request_id)), mentors: [DEMO_MENTOR], dashboardAvailable: true, matchingAvailable: true };
+    const data = { mentorRequests: requests, mentorMeetings: state.mentorMeetings.filter(m => requestIds.has(m.request_id)), mentors: [DEMO_MENTOR], dashboardAvailable: true, matchingAvailable: true, sessionWorkflowAvailable: true };
     const existing = requests.find(r => ["pending", "accepted"].includes(r.status));
     const slots = DEMO_MENTOR.capacity - state.mentorRequests.filter(r => r.status === "accepted").length;
     function open(config) { setError(""); setModal(config); }
@@ -41,13 +42,13 @@ export default function MenteeDemo() {
             const payload = await getPayload();
             const next = modal.action === "reset" ? createMentorDemo() : updateMenteeDemo(state, userId, modal.action, modal.id, payload);
             const persisted = saveState(next); setModal(null); setView("dashboard");
-            setNotice(persisted ? (modal.action === "reset" ? "Skenario mentor dan mentee kembali ke kondisi awal." : modal.action === "mentor_request" ? "Pengajuan demo tersimpan. Buka sisi mentor untuk meninjaunya." : "Pembatalan demo tersimpan.") : "Perubahan berlaku di halaman ini; penyimpanan browser tidak tersedia.");
+            setNotice(persisted ? (modal.action === "reset" ? "Skenario mentor dan mentee kembali ke kondisi awal." : modal.action === "mentor_request" ? "Pengajuan demo tersimpan. Buka sisi mentor untuk meninjaunya." : "Perubahan demo tersimpan dan dapat dilihat oleh mentor.") : "Perubahan berlaku di halaman ini; penyimpanan browser tidak tersedia.");
         } catch (err) { setError(err.message); } finally { setBusy(false); }
     }
     function apply() {
         open({ title: `Ajukan pendampingan ke ${DEMO_MENTOR.nama}`, action: "mentor_request", id: DEMO_MENTOR.user_id, initial: { interest: profile.bidang_minat?.[0] || "" }, fields: [{ name: "interest", label: "Bidang atau minat", maxLength: 150 }, { name: "goal", label: "Tujuan pendampingan", type: "textarea", maxLength: 2000 }, { name: "availability", label: "Waktu yang tersedia (WIB)", type: "textarea", maxLength: 500 }], consent: "Saya bersedia mengikuti kesepakatan pendampingan.", submitLabel: "Kirim pengajuan" });
     }
-    return <div className={styles.page}>
+    return <SessionWorkflowContext.Provider value={{ available: true, userId, requests, busy, open }}><div className={styles.page}>
         <header className={styles.header}><p className={styles.eyebrow}>ALUMNOVA · DEMO MENTEE</p><h1>Langkah karier, bersama mentor.</h1><p>Temukan pendamping, siapkan pertemuan, dan lanjutkan perkembanganmu.</p></header>
         <div className={styles.workspace}>
             <nav className={styles.tabs} aria-label="Sisi demo"><Link href="/talent-pool/mentoring/demo-mentor" className={styles.secondary}>Lihat Demo Mentor →</Link></nav>
@@ -62,5 +63,5 @@ export default function MenteeDemo() {
             {view === "requests" && <MentorRequests data={data} userId={userId} busy={busy} onFind={() => setView("mentors")} onWithdraw={request => open({ title: "Batalkan pengajuan mentor", action: "request_withdraw", id: request.id, fields: [], consent: "Batalkan pengajuan atau pendampingan ini." })} />}
         </div>
         {modal && <Dialog title={modal.title} onClose={() => setModal(null)} busy={busy}><ActionForm config={modal} userId={userId} busy={busy} error={error} onSubmit={save} /></Dialog>}
-    </div>;
+    </div></SessionWorkflowContext.Provider>;
 }

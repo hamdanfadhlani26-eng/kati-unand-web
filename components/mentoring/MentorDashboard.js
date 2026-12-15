@@ -21,6 +21,10 @@ export default function MentorDashboard({ data, mentor, userId, busy, onReview, 
     const profile = (data.menteeProfiles || []).find(profile => profile.user_id === selected?.participant_id);
     const meetings = data.mentorMeetings || [];
     const selectedMeetings = meetings.filter(meeting => meeting.request_id === selectedId);
+    const activeIds = new Set(accepted.map(request => request.id));
+    const waitingReview = meetings.filter(meeting => activeIds.has(meeting.request_id) && meeting.task_status === "submitted");
+    const nextSessions = meetings.filter(meeting => activeIds.has(meeting.request_id) && meeting.status === "scheduled" && Date.parse(meeting.starts_at) >= now).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)).slice(0, 3);
+    const outstanding = selectedMeetings.some(meeting => ["open", "submitted", "revision"].includes(meeting.task_status));
     const occupied = data.mentorAvailability?.find(item => item.mentor_id === userId)?.occupied;
     useEffect(() => { if (selectedId) { detail.current?.scrollIntoView({ behavior: "smooth", block: "start" }); detail.current?.focus({ preventScroll: true }); } }, [selectedId]);
     function nextMeeting(request) {
@@ -35,6 +39,10 @@ export default function MentorDashboard({ data, mentor, userId, busy, onReview, 
             <div className={dashboard.kpi} data-kpi="completed"><span>Pendampingan selesai</span><strong>{completed.length}</strong><small>Total pendampingan langsung</small></div>
         </div>
         {!data.dashboardAvailable && <p className={styles.notice}>Pencatatan jadwal dan sesi sedang disiapkan. Pengajuan dan pendampingan Anda tetap dapat dilihat.</p>}
+        {data.sessionWorkflowAvailable && <div className={styles.grid}>
+            <section className={styles.card} aria-label="Sesi terdekat mentor"><h3>Sesi berikutnya</h3>{nextSessions.map(meeting => <div className={styles.session} key={meeting.id}><div><strong>{meeting.topic || "Sesi mentoring"}</strong><p>{requests.find(r => r.id === meeting.request_id)?.participant_name} · {formatDate(meeting.starts_at)}</p><p>{meeting.response_status === "confirmed" ? "Mentee bersedia hadir" : meeting.response_status === "change_requested" ? "Mentee meminta perubahan jadwal" : "Menunggu konfirmasi mentee"}</p></div><button className={styles.link} onClick={() => setSelectedId(meeting.request_id)}>Lihat sesi</button></div>)}{!nextSessions.length && <p className={styles.muted}>Belum ada sesi mendatang.</p>}</section>
+            <section className={styles.card} aria-label="Hasil menunggu tinjauan"><h3>Menunggu tinjauan · {waitingReview.length}</h3>{waitingReview.map(meeting => <div className={styles.session} key={meeting.id}><div><strong>{meeting.task_title}</strong><p>{requests.find(r => r.id === meeting.request_id)?.participant_name}</p></div><button className={styles.link} onClick={() => setSelectedId(meeting.request_id)}>Buka hasil</button></div>)}{!waitingReview.length && <p className={styles.muted}>Tidak ada hasil mentee yang menunggu tinjauan.</p>}</section>
+        </div>}
         <section className={styles.card} aria-label="Pengajuan mentee"><div className={dashboard.sectionTitle}><h3>Pengajuan mentee</h3><span className={styles.status}>{pending.length} pengajuan</span></div>
             {pending.map(request => <article className={dashboard.request} key={request.id}><div className={dashboard.requestInfo}><h3>{request.participant_name || "Mentee"}</h3><span className={styles.eyebrow}>{request.interest}</span><p>{request.goal}</p></div><div className={styles.actions} style={{ marginTop: 0 }}>
                 <button className={styles.link} onClick={() => setSelectedId(request.id)}>Lihat profil</button><button className={styles.primary} disabled={busy} onClick={() => onReview(request, "accepted")}>Terima</button><button className={styles.secondary} disabled={busy} onClick={() => onReview(request, "rejected")}>Tolak</button>
@@ -57,7 +65,7 @@ export default function MentorDashboard({ data, mentor, userId, busy, onReview, 
             {selected.schedule_note && <p className={styles.muted}>Kesepakatan awal: {selected.schedule_note}</p>}
             <div className={dashboard.sectionTitle} style={{ marginTop: 24 }}><h3>Jadwal & catatan sesi</h3>{selected.status === "accepted" && <button className={styles.primary} disabled={busy || !data.dashboardAvailable} onClick={() => onSchedule(selected)}>Atur jadwal</button>}</div>
             <MentorMeetings meetings={selectedMeetings} manage={selected.status === "accepted" && data.dashboardAvailable} busy={busy} onEdit={meeting => onSchedule(selected, meeting)} onComplete={onMeetingComplete} onCancel={onMeetingCancel} />
-            {selected.status === "accepted" && <div className={styles.actions}><button className={styles.secondary} disabled={busy} onClick={() => onFinish(selected)}>Selesaikan pendampingan</button></div>}
+            {selected.status === "accepted" && <><div className={styles.actions}><button className={styles.secondary} disabled={busy || outstanding} onClick={() => onFinish(selected)}>Selesaikan pendampingan</button></div>{outstanding && <p className={styles.muted}>Selesaikan tinjauan seluruh tindak lanjut sebelum menutup pendampingan.</p>}</>}
         </section>}
     </>;
 }
