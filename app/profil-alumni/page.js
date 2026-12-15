@@ -659,7 +659,7 @@ export default function JaringanAlumni() {
                     <div className="hero-stats-wrap">
                         {[
                             { num: `${dbAlumni.length}+`, label: "Alumni Terdata" },
-                            { num: `${alumniList.length}`, label: "Profil Unggulan" },
+                            { num: `${alumniList.length}`, label: "Profile Expert/Mentor" },
                             { num: `${stats?.totalProvinsi || 32}+`, label: "Provinsi" },
                             { num: `${stats?.withLinkedin || 328}+`, label: "LinkedIn" },
                         ].map((s, i) => (
@@ -685,7 +685,7 @@ export default function JaringanAlumni() {
             >
                 <div className="tab-navigation-container">
                     {[
-                        { key: "unggulan", label: "Profil Unggulan", badge: alumniList.length, icon: "✦" },
+                        { key: "unggulan", label: "Profile Expert/Mentor", badge: alumniList.length, icon: "✦" },
                         { key: "direktori", label: "Direktori Alumni", badge: dbAlumni.length, icon: "🗂" },
                         { key: "statistik", label: "Statistik Alumni", badge: null, icon: "📊" },
                     ].map((tab) => {
@@ -743,7 +743,7 @@ export default function JaringanAlumni() {
                     <div className="directory-filter-bar">
                         <input
                             type="text"
-                            placeholder="🔍  Cari nama alumni unggulan..."
+                            placeholder="🔍  Cari nama expert/mentor..."
                             value={searchNama}
                             onChange={(e) => setSearchNama(e.target.value)}
                             className="filter-input-search"
@@ -770,7 +770,7 @@ export default function JaringanAlumni() {
 
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.25rem", flexWrap: "wrap", gap: "0.4rem" }}>
                         <p style={{ fontSize: "0.85rem", color: "#64748b", margin: 0 }}>
-                            Menampilkan <strong>{featuredFiltered.length}</strong> profil unggulan
+                            Menampilkan <strong>{featuredFiltered.length}</strong> Profile Expert/Mentor
                         </p>
                         <span style={{ fontSize: "0.78rem", color: "#94a3b8", fontStyle: "italic" }}>
                             *Dikelola langsung oleh Tim Pengelola Jaringan Alumni
