@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
+import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { useEmailGate } from "@/lib/emailGate";
 import EmailGateScreen from "@/components/EmailGateScreen";
@@ -2101,6 +2102,7 @@ function AlumniCard({ alumni, onSelect }) {
                     </div>
                     <span style={{ fontSize: "0.76rem", color: "#7c3aed", fontWeight: 700 }}>Lihat Profil →</span>
                 </div>
+                <Link href={`/talent-pool/mentoring?expert=${encodeURIComponent(alumni.id)}`} onClick={event => event.stopPropagation()} style={{ display: "block", marginTop: "0.6rem", padding: "0.7rem", borderRadius: "8px", textAlign: "center", background: "#ede9fe", color: "#5b21b6", fontWeight: 700, fontSize: "0.85rem" }}>Ajukan pendampingan</Link>
             </div>
         </div>
     );

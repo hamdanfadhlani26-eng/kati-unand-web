@@ -7,7 +7,7 @@ import styles from "./Mentoring.module.css";
 
 const labels = { pending: "Menunggu persetujuan", accepted: "Pendampingan aktif", rejected: "Belum diterima", withdrawn: "Dibatalkan mentee", completed: "Pendampingan selesai" };
 
-export default function MentorRequests({ data, userId, busy, onReview, onWithdraw, onComplete, onFind }) {
+export default function MentorRequests({ data, userId, busy, onReview, onWithdraw, onComplete, onFind, onManage }) {
     const [status, setStatus] = useState("");
     const requests = (data.mentorRequests || []).filter(item => !status || item.status === status);
     return <>
@@ -20,6 +20,7 @@ export default function MentorRequests({ data, userId, busy, onReview, onWithdra
             return <article className={styles.card} key={request.id}>
                 <div className={styles.sectionHead}><h3>{mine ? `Mentor: ${request.mentor_name || "Mentor Alumnova"}` : `Mentee: ${request.participant_name || "Alumni"}`}</h3><span className={styles.status} data-status={request.status}>{labels[request.status]}</span></div>
                 <p className={styles.muted}>Mentee: {request.participant_name || "Alumni"} · Mentor: {request.mentor_name || "Mentor Alumnova"}</p>
+                {!request.mentor_id && request.status === "pending" && <p className={styles.notice}>Menunggu pengelola mengonfirmasi kesediaan expert dan menghubungkan akun mentor. {data.isAdmin && <button className={styles.link} onClick={onManage}>Hubungkan akun expert</button>}</p>}
                 <div className={styles.facts}><span>{request.interest}</span><span>Diajukan {formatDate(request.created_at)}</span></div>
                 <dl><dt>Tujuan pendampingan</dt><dd>{request.goal}</dd><dt>Waktu yang tersedia bagi mentee</dt><dd>{request.availability}</dd></dl>
                 {request.review_note && <blockquote>{request.review_note}</blockquote>}

@@ -31,6 +31,7 @@ export default function MenteeDashboard({ data, userId, onFind, onRequests }) {
                     <div className={dashboard.identity}><span className={dashboard.avatar} aria-hidden="true">{name.split(/\s+/).slice(0, 2).map(part => part[0]).join("")}</span><div><h3>{name}</h3><p className={styles.muted}>{mentor?.expertise || selected.interest}</p></div></div>
                     <dl><dt>Tujuan pendampingan</dt><dd>{selected.goal}</dd><dt>Bidang yang dikembangkan</dt><dd>{selected.interest}</dd></dl>
                     {selected.review_note && <blockquote>{selected.review_note}</blockquote>}
+                    {selected.expert_id && !selected.mentor_id && selected.status === "pending" && <p className={styles.notice}>Pengajuan sudah diterima pengelola untuk mengonfirmasi kesediaan expert. Persetujuan dan jadwal akan muncul setelah proses ini selesai.</p>}
                     <button className={styles.link} onClick={onRequests}>Lihat detail pengajuan</button>
                 </section>
                 <section className={styles.card} aria-label="Pertemuan berikutnya"><h3>Pertemuan berikutnya</h3>

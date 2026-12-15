@@ -13,7 +13,8 @@
     "test:mentors": "node tests/mentoring/matching.mjs && node tests/mentoring/selection-security.mjs",
     "test:dashboard": "node tests/mentoring/dashboard-security.mjs",
     "test:demo": "node tests/mentoring/demo-browser.mjs",
-    "test:followups": "node tests/mentoring/followup-security.mjs"
+    "test:followups": "node tests/mentoring/followup-security.mjs",
+    "test:experts": "node tests/mentoring/matching.mjs && node tests/mentoring/expert-security.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.8",

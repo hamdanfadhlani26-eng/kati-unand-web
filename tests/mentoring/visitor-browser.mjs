@@ -1,4 +1,4 @@
-import {db,ids} from './followup-security.mjs';
+import {db,ids,expertIds} from './expert-security.mjs';
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
 const cwd=fileURLToPath(new URL('../../',import.meta.url)),work=fs.mkdtempSync(path.join(os.tmpdir(),'alumnova-auth-test-'));
-let mailRequests=0,guestRequests=0,guestEnabled=true,dashboardEnabled=true;
+let mailRequests=0,guestRequests=0,guestEnabled=true,dashboardEnabled=true,expertEnabled=true;
 const fatalTimer=setTimeout(()=>{console.error('Browser test timeout');process.exit(1);},180000);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const server=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3021'],{cwd,windowsHide:true,stdio:['ignore','pipe','pipe']});
@@ -48,6 +48,12 @@ async function main(){
     await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[role?ids[role]:'']);await db.exec('set role '+(role?'authenticated':'anon'));
     if(url.pathname.endsWith('/rpc/mentoring_visitor_register'))response=(await db.query('select mentoring_visitor_register($1) as result',[payload.p_email])).rows[0].result;
     else if(url.pathname.endsWith('/rpc/mentoring_match_state'))response=(await db.query('select mentoring_match_state() as result')).rows[0].result;
+    else if(url.pathname.endsWith('/rpc/mentoring_expert_state')) {
+      if(expertEnabled)response=(await db.query('select mentoring_expert_state() as result')).rows[0].result;
+      else {status=404;response={code:'PGRST202',message:'Could not find the function mentoring_expert_state'};}
+    }
+    else if(url.pathname.endsWith('/rpc/mentoring_expert_action'))response=(await db.query('select mentoring_expert_action($1,$2,$3::jsonb) as result',[payload.p_action,payload.p_id,JSON.stringify(payload.p_data)])).rows[0].result;
+    else if(url.pathname.endsWith('/alumni_profiles'))response=(await db.query('select mentoring_expert_state() as result')).rows[0].result.expertProfiles.map(profile=>Object.fromEntries(Object.entries(profile).filter(([key])=>!['mentor_id','mentor_active'].includes(key))));
     else if(url.pathname.endsWith('/rpc/mentoring_dashboard_state')){
       if(dashboardEnabled)response=(await db.query('select mentoring_dashboard_state() as result')).rows[0].result;
       else {status=404;response={code:'PGRST202',message:'Could not find the function mentoring_dashboard_state'};}
@@ -180,7 +186,34 @@ async function main(){
  await evaluate(`Array.from(document.querySelectorAll('dialog label')).find(label=>label.textContent==='PPIC').querySelector('input').click()`);
  await evaluate(`{const f=document.querySelector('dialog form');f.elements.target_user_id.value=${JSON.stringify(ids.admin)};f.elements.expertise.value='PPIC planning';f.elements.experience.value='Ten years production planning';f.elements.evidence_url.value='https://example.test/admin-mentor';f.elements.availability.value='Sunday afternoon';f.elements.consent.checked=true;f.requestSubmit();}`);
  await wait(`document.body.innerText.includes('PPIC planning')&&!document.querySelector('dialog[open]')`);check('Administrator registers an existing Talent Pool profile as a pending mentor',await evaluate(`document.body.innerText.includes('Didaftarkan oleh pengelola')`));
- await switchFixture('browser1','admin@example.test',originalSession);await click('Cari mentor');
+ await switchFixture('browser1','admin@example.test',originalSession);
+ await send('Page.navigate',{url:'http://127.0.0.1:3021/talent-pool/mentoring?expert='+expertIds.unlinked});
+ await wait(`document.body.innerText.includes('Menampilkan expert yang Anda pilih')&&!!document.querySelector('article')`);
+ check('Expert deep link preserves catalog choice in the existing visitor session',await evaluate(`document.querySelectorAll('article').length===1&&document.querySelector('article h3').textContent==='Engineering Expert'`)&&guestRequests===1);
+ check('Unlinked expert has no invented slots or active status',await evaluate(`document.querySelector('article').textContent.includes('Konfirmasi melalui pengelola')&&!document.querySelector('article').textContent.includes('slot tersedia')`));
+ await click('Pilih mentor ini');await wait(`!!document.querySelector('dialog[open]')`);
+ await evaluate(`{const f=document.querySelector('dialog form');f.elements.interest.value='Engineering';f.elements.goal.value='Browser unlinked expert request';f.elements.availability.value='Sunday WIB';f.querySelector('input[type=checkbox]').checked=true;f.requestSubmit();}`);
+ await wait(`!document.querySelector('dialog[open]')&&document.body.innerText.includes('Menunggu pengelola mengonfirmasi')`);
+ check('Choosing an unlinked expert persists a request routed to the operator',await evaluate(`document.body.innerText.includes('Browser unlinked expert request')&&document.body.innerText.includes('Engineering Expert')`));
+ await switchFixture('admin','admin@example.test');await click('Pengajuan mentor');await wait(`document.body.innerText.includes('Browser unlinked expert request')`);
+ await click('Hubungkan akun expert');await wait(`document.body.innerText.includes('Hubungkan Profile Expert/Mentor')`);
+ await click('Hubungkan akun mentor');await wait(`!!document.querySelector('dialog select[name=mentor_id]')`);
+ await evaluate(`{const f=document.querySelector('dialog form');f.elements.mentor_id.value=${JSON.stringify(ids.mentor)};f.querySelector('input[type=checkbox]').checked=true;f.requestSubmit();}`);
+ await wait(`!document.querySelector('dialog[open]')&&!Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='Hubungkan akun mentor')`);
+ check('Operator explicitly connects a curated expert to a reviewed mentor account',await evaluate(`Array.from(document.querySelectorAll('span')).filter(s=>s.textContent==='Akun mentor terhubung').length===2`));
+ await switchFixture('mentor','mentor@example.test');await click('Pengajuan mentor');await wait(`document.body.innerText.includes('Browser unlinked expert request')`);
+ await click('Tinjau pengajuan');await wait(`!!document.querySelector('dialog[open]')`);
+ await evaluate(`{const f=document.querySelector('dialog form');f.elements.decision.value='accepted';f.elements.note.value='Expert agrees to mentoring';f.requestSubmit();}`);
+ await wait(`!document.querySelector('dialog[open]')&&document.body.innerText.includes('Expert agrees to mentoring')`);
+ await switchFixture('browser1','admin@example.test',originalSession);await click('Pengajuan mentor');
+ check('Mentee sees the selected expert and real mentor approval',await evaluate(`document.body.innerText.includes('Engineering Expert')&&document.body.innerText.includes('Expert agrees to mentoring')`));
+ await click('Batalkan pengajuan');await wait(`!!document.querySelector('dialog[open]')`);
+ await evaluate(`{const f=document.querySelector('dialog form');f.querySelector('input[type=checkbox]').checked=true;f.requestSubmit();}`);
+ await wait(`!document.querySelector('dialog[open]')&&!Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='Batalkan pengajuan')`);
+ expertEnabled=false;await send('Page.reload');await wait(`!!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Cari mentor')`);await click('Cari mentor');
+ await click('Lihat semua expert');await wait(`document.querySelectorAll('article').length===2`);
+ check('Before SQL activation the real catalog remains visible and request buttons are disabled',await evaluate(`Array.from(document.querySelectorAll('article button')).filter(b=>b.textContent==='Pengajuan sedang disiapkan'&&b.disabled).length===2&&document.body.innerText.includes('Pengajuan pendampingan sedang diaktifkan')`));
+ expertEnabled=true;await send('Page.reload');await wait(`!!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Cari mentor')`);await click('Cari mentor');await click('Lihat semua expert');
  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  check('Mobile mentor directory has no horizontal overflow',await evaluate(`document.documentElement.scrollWidth<=innerWidth`));
  const mentorShot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});fs.writeFileSync(path.join(work,'mentor-directory-mobile.png'),Buffer.from(mentorShot.data,'base64'));

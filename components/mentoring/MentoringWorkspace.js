@@ -9,6 +9,7 @@ import { ensureVisitorSession } from "@/lib/visitorSession";
 import { useAccount } from "@/components/AccountProvider";
 import { Dialog, ActionForm, ProfileForm, ProgramForm } from "./Forms";
 import MentorDirectory from "./MentorDirectory";
+import ExpertMentorAdmin from "./ExpertMentorAdmin";
 import MentorRequests from "./MentorRequests";
 import MentorForm from "./MentorForm";
 import MentorDashboard from "./MentorDashboard";
@@ -25,12 +26,12 @@ function Status({ value, label }) { return <span className={styles.status} data-
 function ExternalLink({ url, children }) { const href = safeLink(url); return href ? <a href={href} target="_blank" rel="noopener noreferrer" className={styles.link}>{children}</a> : null; }
 function Empty({ children }) { return <div className={styles.empty}>{children}</div>; }
 
-export default function MentoringWorkspace({ initialView = "overview" }) {
+export default function MentoringWorkspace({ initialView = "overview", initialExpertId = "" }) {
     const { email, ready, leave } = useAccount();
-    return <VisitorWorkspace key={email || "visitor"} initialView={initialView} email={email} authReady={ready} leave={leave} />;
+    return <VisitorWorkspace key={email || "visitor"} initialView={initialView} initialExpertId={initialExpertId} email={email} authReady={ready} leave={leave} />;
 }
 
-function VisitorWorkspace({ initialView, email, authReady, leave }) {
+function VisitorWorkspace({ initialView, initialExpertId, email, authReady, leave }) {
     const [session, setSession] = useState(null);
     const [accessError, setAccessError] = useState("");
     const [attempt, setAttempt] = useState(0);
@@ -52,15 +53,16 @@ function VisitorWorkspace({ initialView, email, authReady, leave }) {
             </section> : <Empty>Menyiapkan ruang mentoring…</Empty>}
         </div>
     </div>;
-    return <Workspace key={session.user.id} initialView={initialView} session={session} leave={leave} />;
+    return <Workspace key={`${session.user.id}:${initialExpertId}`} initialView={initialView} initialExpertId={initialExpertId} session={session} leave={leave} />;
 }
 
-function Workspace({ initialView, session, leave }) {
+function Workspace({ initialView, initialExpertId, session, leave }) {
     const [data, setData] = useState(null);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
     const [busy, setBusy] = useState(false);
     const [view, setView] = useState(initialView);
+    const [expertId, setExpertId] = useState(initialExpertId);
     const [modal, setModal] = useState(null);
     const [modalError, setModalError] = useState("");
     const [fileLink, setFileLink] = useState(null);
@@ -88,10 +90,12 @@ function Workspace({ initialView, session, leave }) {
             const payload = await getPayload();
             if (action === "meeting_save") payload.starts_at = fromWibInput(payload.starts_at);
             if (action === "meeting_complete" && payload.task_due_at) payload.task_due_at = fromWibInput(payload.task_due_at);
+            if (action === "expert_link") id = payload.mentor_id;
             await mentoringAction(action, id, payload); saved = true;
             if (close) setModal(null);
             await refresh(); setNotice("Perubahan berhasil disimpan.");
-            if (action === "mentor_request") setView("mentorRequests");
+            if (["mentor_request", "expert_request"].includes(action)) setView("mentorRequests");
+            if (action === "profile_save" && expertId) setView("mentors");
         } catch (err) {
             const message = saved ? "Data sudah disimpan, tetapi tampilan belum diperbarui. Tekan Muat ulang." : readableError(err);
             if (modal && !saved) setModalError(message); else setError(message);
@@ -115,12 +119,19 @@ function Workspace({ initialView, session, leave }) {
         open({ type: "mentor", title: "Daftar sebagai mentor", mentor: ownMentor });
     }
     function requestMentor(mentor) {
-        open({ title: "Ajukan pendampingan ke " + mentor.name, action: "mentor_request", id: mentor.user_id,
+        open({ title: "Ajukan pendampingan ke " + mentor.name, action: "expert_request", extra: { expert_id: String(mentor.id) },
+            description: mentor.user_id ? "Mentor atau pengelola akan meninjau tujuan pendampingan Anda." : "Pengajuan diterima pengelola untuk mengonfirmasi kesediaan expert terlebih dahulu. Pantau status di dashboard Anda.",
             initial: { interest: mentor.matches[0] || data.profile?.bidang_minat?.[0] || "", goal: data.profile?.mentoring_goal || "" },
             fields: [text("interest", "Bidang atau minat yang ingin dikembangkan", 150), area("goal", "Tujuan dan hasil yang diharapkan", 2000), area("availability", "Waktu yang tersedia untuk pendampingan (WIB)", 500)],
             consent: "Saya bersedia berkomunikasi dengan mentor dan mengikuti kesepakatan pendampingan.", submitLabel: "Kirim pengajuan" });
     }
     function reviewMentorRequest(request, decision) {
+        if (!request.mentor_id) {
+            open({ title: "Tinjau pengajuan ke " + request.mentor_name, action: "request_review", id: request.id, extra: { decision: "rejected" },
+                description: "Untuk menerima pengajuan, hubungkan expert ke akun mentor aktif melalui tab Pengelola terlebih dahulu. Jika expert belum bersedia, beri penjelasan kepada mentee.",
+                fields: [area("note", "Alasan belum dapat menerima", 2000)], submitLabel: "Belum dapat menerima" });
+            return;
+        }
         if (decision && data.dashboardAvailable) {
             open({ title: `${decision === "accepted" ? "Terima" : "Tolak"} pengajuan ${request.participant_name || "mentee"}`, action: "request_review", id: request.id,
                 extra: { decision }, description: request.goal,
@@ -136,6 +147,12 @@ function Workspace({ initialView, session, leave }) {
     }
     function scheduleMeeting(request, meeting) {
         open(scheduleSession(request, meeting, data.sessionWorkflowAvailable));
+    }
+    function linkExpert(expert, candidates) {
+        open({ title: "Hubungkan akun: " + expert.nama, action: "expert_link", extra: { expert_id: String(expert.id), consent: true },
+            fields: [select("mentor_id", "Akun mentor yang telah diverifikasi", [["", "Pilih akun mentor…"], ...candidates.map(mentor => [mentor.user_id, `${person(mentor.user_id)} · ${mentor.expertise}`])])],
+            description: "Pastikan akun benar-benar milik expert ini. Hubungan akun tidak dapat ditimpa melalui halaman ini.",
+            consent: "Saya telah memverifikasi identitas pemilik akun dan kesediaan expert menjadi mentor.", submitLabel: "Hubungkan akun" });
     }
     function completeMeeting(meeting) {
         open(completeSession(meeting, data.sessionWorkflowAvailable));
@@ -237,12 +254,12 @@ function Workspace({ initialView, session, leave }) {
     function content() {
         if (view === "overview" && ownMentor?.status === "approved") return <MentorDashboard data={data} mentor={ownMentor} userId={user.id} busy={busy}
             onReview={reviewMentorRequest} onSchedule={scheduleMeeting} onMeetingComplete={completeMeeting} onMeetingCancel={cancelMeeting} onFinish={finishMentoring} />;
-        if (view === "mentors") return <MentorDirectory data={data} userId={user.id} busy={busy}
+        if (view === "mentors") return <MentorDirectory data={data} userId={user.id} busy={busy} expertId={expertId} onClearExpert={() => setExpertId("")}
             onProfile={() => setView("profile")} onRequests={() => setView("mentorRequests")} onRequest={requestMentor}
             onApply={() => data.profile ? mentorApplication() : setView("profile")} onPrograms={id => { setProgramMentor(id); setSearch(""); setView("programs"); }} />;
         if (view === "mentorRequests") return <MentorRequests data={data} userId={user.id} busy={busy} onFind={() => setView("mentors")} onReview={reviewMentorRequest}
             onWithdraw={request => open({ title: "Batalkan pengajuan mentor", action: "request_withdraw", id: request.id, fields: [], consent: "Saya ingin membatalkan pengajuan atau pendampingan ini." })}
-            onComplete={finishMentoring} />;
+            onComplete={finishMentoring} onManage={() => setView("admin")} />;
         if (view === "profile") return <section className={styles.card}><h2>Profil Talent Pool saya</h2><ProfileForm key={data.profile?.updated_at || "new"} profile={data.profile} user={user} busy={busy} error={error} onSave={payload => run("profile_save", null, payload, false)} /></section>;
         if (view === "overview" || view === "mentee") return <MenteeDashboard data={data} userId={user.id} onFind={() => setView("mentors")} onRequests={() => setView("mentorRequests")} />;
         if (view === "programs") return <>
@@ -259,6 +276,7 @@ function Workspace({ initialView, session, leave }) {
         if (view === "evidence") return <><div className={styles.sectionHead}><h2>Portofolio saya</h2><button className={styles.primary} onClick={() => evidenceForm()}>Tambah bukti</button></div><p className={styles.muted}>Bukti disimpan privat untuk Anda dan pengelola. Lampiran hasil proyek juga dapat diakses mentor yang ditugaskan.</p>{data.evidence.filter(e => e.owner_id === user.id).map(e => <article className={styles.card} key={e.id}><div className={styles.sectionHead}><h3>{e.title}</h3><Status value={e.status} /></div><span className={styles.eyebrow}>{e.skill}</span><p>{e.description}</p>{e.review_note && <blockquote>{e.review_note}</blockquote>}<div className={styles.actions}><ExternalLink url={e.url}>Lihat karya</ExternalLink>{e.file_path && <button className={styles.link} onClick={() => showFile(e.file_path)}>Buka lampiran</button>}<button className={styles.secondary} onClick={() => evidenceForm(e)}>Perbarui bukti</button></div></article>)}{!data.evidence.some(e => e.owner_id === user.id) && <Empty>Tambahkan pengalaman, karya, atau hasil proyek sebagai bukti pengembangan Anda.</Empty>}</>;
         if (view === "plan") return <><div className={styles.sectionHead}><h2>Rencana pengembangan</h2><button className={styles.primary} onClick={() => open({ title: "Tambah langkah", action: "task_save", fields: [text("title", "Langkah pengembangan", 300)] })}>Tambah langkah</button></div><section className={styles.card}>{data.tasks.map(task => <div key={task.id} className={styles.task}><label className={styles.check}><input type="checkbox" checked={task.done} disabled={busy} onChange={event => run("task_save", task.id, async () => ({ title: task.title, done: event.target.checked }), false)} /><span>{task.title}</span></label><button className={styles.link} onClick={() => open({ title: "Hapus langkah", action: "task_delete", id: task.id, fields: [], description: task.title, consent: "Hapus langkah ini dari rencana saya." })}>Hapus</button></div>)}{!data.tasks.length && <Empty>Susun langkah kecil untuk mencapai tujuan karier Anda.</Empty>}</section></>;
         if (view === "admin" && data.isAdmin) return <>
+            <ExpertMentorAdmin data={data} busy={busy} onLink={linkExpert} />
             <h2>Pengelolaan mentoring</h2><div className={styles.actions}><button className={styles.primary} disabled={!data.matchingAvailable} onClick={() => open({ type: "mentor", admin: true, title: "Daftarkan mentor dari Talent Pool" })}>Daftarkan mentor</button><button className={styles.secondary} onClick={() => setView("mentorRequests")}>Tinjau pengajuan mentor</button></div>{!data.matchingAvailable && <p className={styles.notice}>Aktifkan migrasi pemilihan mentor untuk menerima pengajuan langsung dan mendaftarkan mentor dari Talent Pool.</p>}<p className={styles.muted}>Keputusan dicatat atas akun Anda. Persetujuan mentor dan peserta tetap diberikan oleh masing-masing pemilik akun.</p>
             <h3>Pendaftaran mentor</h3>{data.mentors.filter(m => m.status === "pending").map(m => <article className={styles.card} key={m.user_id}><div className={styles.sectionHead}><h3>{person(m.user_id)}</h3><Status value={m.status} /></div><p>{m.expertise} — {m.experience}</p>{m.registration_source === "admin" && <p className={styles.muted}>Didaftarkan oleh pengelola dengan persetujuan mentor.</p>}<p>{m.availability}</p><ExternalLink url={m.evidence_url}>Bukti profesional</ExternalLink><p className={styles.muted}>Tahap: {!m.identity_checked ? "Pemeriksaan identitas alumni" : !m.expertise_checked ? "Peninjauan pengalaman dan keahlian" : "Persetujuan aktivasi mentor"}</p><button className={styles.primary} onClick={() => review("mentor_review", m.user_id, "Tinjau pendaftaran mentor", [["pass", m.identity_checked && m.expertise_checked ? "Setujui aktivasi" : "Lulus tahap pemeriksaan"], ["revision", "Minta perbaikan"], ["rejected", "Belum diterima"]])}>Tinjau tahap ini</button></article>)}
             <h3>Program menunggu tinjauan</h3>{data.programs.filter(p => ["pending", "revision"].includes(p.status)).map(programCard)}
