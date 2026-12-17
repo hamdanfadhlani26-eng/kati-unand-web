@@ -31,7 +31,7 @@ export function ActionForm({ config, userId, onSubmit, busy, error }) {
     return <form className={styles.form} onSubmit={submit}>
         {config.description && <p className={styles.muted}>{config.description}</p>}
         {(config.fields || []).map(field => <label key={field.name}>{field.label}
-            {field.type === "select" ? <select name={field.name} defaultValue={config.initial?.[field.name] ?? field.options[0][0]} required>{field.options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+            {field.type === "select" ? <select name={field.name} defaultValue={config.initial?.[field.name] ?? field.options[0][0]} required={field.required !== false}>{field.options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
                 : field.type === "textarea" ? <textarea name={field.name} defaultValue={config.initial?.[field.name] || ""} required={field.required !== false} maxLength={field.maxLength || 3000} rows={4} />
                     : <input name={field.name} type={field.type || "text"} defaultValue={config.initial?.[field.name] ?? field.defaultValue ?? ""} required={field.required !== false} min={field.min} max={field.max} maxLength={field.maxLength || 200} />}
         </label>)}

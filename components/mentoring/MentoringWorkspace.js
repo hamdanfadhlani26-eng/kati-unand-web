@@ -94,6 +94,7 @@ function Workspace({ initialView, initialExpertId, session, leave }) {
             await mentoringAction(action, id, payload); saved = true;
             if (close) setModal(null);
             await refresh(); setNotice("Perubahan berhasil disimpan.");
+            if (action === "mentor_review" && payload.decision === "pass" && data.mentors.some(mentor => mentor.user_id === id && mentor.identity_checked && mentor.expertise_checked)) setNotice("Mentor disetujui. Profile Expert/Mentor sudah terbit dan mentor dapat dipilih mentee.");
             if (["mentor_request", "expert_request"].includes(action)) setView("mentorRequests");
             if (action === "profile_save" && expertId) setView("mentors");
         } catch (err) {
@@ -168,6 +169,18 @@ function Workspace({ initialView, initialExpertId, session, leave }) {
         open({ title: item ? "Perbarui bukti portofolio" : "Tambah bukti portofolio", action: "evidence_save", id: item?.id, initial: item || {}, fields: [text("title", "Judul karya"), text("skill", "Kompetensi"), area("description", "Kontribusi dan hasil", 6000), urlField], upload: true, consent: "Saya memiliki izin membagikan bukti ini dan telah menghapus informasi rahasia." });
     }
     function review(action, id, title, options) {
+        const mentor = action === "mentor_review" && data.mentors.find(item => item.user_id === id);
+        if (mentor?.identity_checked && mentor?.expertise_checked) {
+            if (!data.automaticExpertPublicationAvailable) { setError("Publikasi otomatis profil expert sedang diaktifkan. Persetujuan akhir dapat dilanjutkan setelah pengaturan selesai."); return; }
+            const linked = data.expertProfiles.find(expert => expert.mentor_id === id);
+            const legacy = data.expertProfiles.filter(expert => !expert.mentor_id);
+            open({ title: "Persetujuan akhir mentor", action, id,
+                description: linked ? `Persetujuan akan mengaktifkan mentor pada profil expert ${linked.nama} yang sudah terhubung.` : "Jika disetujui, profil profesional otomatis diterbitkan dan mentor langsung bisa dipilih mentee. Bila orang ini sudah tercantum di direktori, pilih profil lamanya di bawah.",
+                fields: [select("decision", "Keputusan", [["pass", "Setujui & terbitkan profil"], ["revision", "Minta perbaikan"], ["rejected", "Belum diterima"]]),
+                    ...(!linked && legacy.length ? [{ ...select("existing_expert_id", "Profil expert (untuk keputusan Setujui)", [["", "Buat profil otomatis dari data mentor"], ...legacy.map(expert => [String(expert.id), [expert.nama, expert.jabatan, expert.angkatan].filter(Boolean).join(" · ")])]), required: false }] : []),
+                    area("note", "Dasar keputusan dan tindak lanjut")], submitLabel: "Simpan keputusan" });
+            return;
+        }
         open({ title, action, id, fields: [select("decision", "Keputusan", options), area("note", "Dasar keputusan dan tindak lanjut")] });
     }
     function commitment(enrollment) {

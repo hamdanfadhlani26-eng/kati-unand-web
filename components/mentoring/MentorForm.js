@@ -25,7 +25,8 @@ export default function MentorForm({ initial, candidates, busy, error, onSave })
         <label>Bukti pengalaman profesional<input name="evidence_url" type="url" required maxLength={2000} defaultValue={initial?.evidence_url || ""} /></label>
         <label>Ketersediaan waktu<textarea name="availability" required rows={2} maxLength={500} defaultValue={initial?.availability || ""} placeholder="Contoh: Sabtu pukul 09.00–11.00 WIB, daring" /></label>
         <label>Kapasitas pendampingan aktif<input name="capacity" type="number" min={1} max={30} required defaultValue={initial?.capacity || 8} /></label>
-        <label className={styles.check}><input name="consent" type="checkbox" required />{candidates ? "Mentor telah menyetujui pendaftaran dan informasi profil ini." : "Informasi ini benar dan saya bersedia mendampingi mentee setelah disetujui pengelola."}</label>
+        <p className={styles.notice}>Setelah persetujuan akhir pengelola, profil profesional akan otomatis tampil di Profile Expert/Mentor dan dapat dipilih mentee.</p>
+        <label className={styles.check}><input name="consent" type="checkbox" required />{candidates ? "Mentor telah menyetujui pendaftaran dan penayangan profil profesionalnya di Profile Expert/Mentor." : "Informasi ini benar. Saya bersedia mendampingi mentee dan menampilkan profil profesional saya di Profile Expert/Mentor setelah disetujui pengelola."}</label>
         {(error || validation) && <p className={styles.error} role="alert">{error || validation}</p>}
         <button className={styles.primary} disabled={busy || (candidates && !candidates.length)}>{busy ? "Menyimpan…" : candidates ? "Daftarkan mentor" : "Kirim pendaftaran mentor"}</button>
     </form>;

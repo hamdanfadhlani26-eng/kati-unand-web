@@ -7,7 +7,8 @@ export default function ExpertMentorAdmin({ data, busy, onLink }) {
     const candidates = data.mentors.filter(mentor => mentor.status === "approved" && !experts.some(expert => expert.mentor_id === mentor.user_id));
     return <section className={styles.card}>
         <h3>Hubungkan Profile Expert/Mentor</h3>
-        <p>Konfirmasi identitas dan kesediaan expert, lalu pilih akun mentornya. Jika akun belum tersedia, minta expert melengkapi profil Talent Pool, daftarkan sebagai mentor, dan selesaikan pemeriksaan pendaftarannya.</p>
+        <p className={styles.notice}>{data.automaticExpertPublicationAvailable ? "Mentor baru otomatis masuk ke Profile Expert/Mentor pada persetujuan akhir. Tidak perlu menambahkan profil atau menghubungkan akun lagi." : "Publikasi otomatis profil mentor sedang diaktifkan. Pemeriksaan identitas dan keahlian tetap dapat dilanjutkan."}</p>
+        <p>Penghubungan di bawah tersedia untuk profil expert lama yang belum memiliki akun mentor. Saat menyetujui pendaftaran baru, Anda juga bisa memilih profil lama tersebut langsung di formulir persetujuan akhir.</p>
         <p className={styles.muted}>Pengajuan yang menunggu pengelola akan diteruskan ke akun mentor setelah dihubungkan. Persetujuan pendampingan tetap dilakukan per pengajuan.</p>
         {!data.expertDirectoryAvailable && <p className={styles.notice}>Penghubungan expert sedang diaktifkan.</p>}
         {experts.map(expert => {

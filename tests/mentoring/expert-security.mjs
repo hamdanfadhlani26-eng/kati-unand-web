@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 const migration = fs.readFileSync(new URL('../../supabase/migrations/20261215_expert_mentoring.sql', import.meta.url), 'utf8');
 const expertIds = { supply: '10000000-0000-4000-8000-000000000001', unlinked: '10000000-0000-4000-8000-000000000002', deleted: '10000000-0000-4000-8000-000000000003' };
 await db.exec(`reset role;
-create table alumni_profiles(id uuid primary key,nama text,jabatan text,tempat_kerja text,deskripsi text,foto_url text,linkedin_url text,industri text,kategori text,kota text,angkatan text,email text,edit_pin text);
+create table alumni_profiles(id uuid primary key default gen_random_uuid(),nama text,jabatan text,tempat_kerja text,deskripsi text,foto_url text,linkedin_url text,industri text,kategori text,kota text,angkatan text,email text,edit_pin text);
 alter table alumni_profiles enable row level security;
 insert into alumni_profiles(id,nama,jabatan,tempat_kerja,deskripsi,industri,email,edit_pin) values
 ('${expertIds.supply}','Supply Chain Mentor','Logistics Director','Example Logistics','Supply chain and warehouse leadership','Logistics','private@example.test','private-pin'),
