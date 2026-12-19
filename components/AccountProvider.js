@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { accountEmail } from "@/lib/googleAccount.mjs";
 
 const AccountContext = createContext(null);
 const EMAIL_KEY = "kati_gate_email";
@@ -13,24 +14,32 @@ function savedEmail() {
         return email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && age >= 0 && age < 30 * 86400000 ? email : "";
     } catch { return ""; }
 }
+function rememberEmail(email) {
+    try {
+        if (email) { localStorage.setItem(EMAIL_KEY, email); localStorage.setItem(TS_KEY, String(Date.now())); }
+        else { localStorage.removeItem(EMAIL_KEY); localStorage.removeItem(TS_KEY); }
+    } catch { /* Access still works in this tab. */ }
+}
 
 export default function AccountProvider({ children }) {
     const [account, setAccount] = useState({ session: null, email: "", ready: false, error: null });
     useEffect(() => {
         let active = true;
         let revision = 0;
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
             revision += 1;
-            if (active) setAccount(previous => ({ ...previous, session, email: savedEmail() || previous.email, ready: true, error: null }));
+            const email = event === "SIGNED_OUT" ? "" : accountEmail(session, savedEmail());
+            if (session || event === "SIGNED_OUT") rememberEmail(email);
+            if (active) setAccount(previous => ({ ...previous, session, email, ready: true, error: null }));
         });
         const initialRevision = revision;
         supabase.auth.getSession().then(({ data, error }) => {
-            if (active && revision === initialRevision) setAccount({ session: data.session, email: savedEmail(), ready: true, error });
+            if (active && revision === initialRevision) setAccount({ session: data.session, email: accountEmail(data.session, savedEmail()), ready: true, error });
         }).catch(error => {
             if (active && revision === initialRevision) setAccount({ session: null, email: savedEmail(), ready: true, error });
         });
         const changed = event => {
-            if (event.key === EMAIL_KEY || event.key === TS_KEY || event.key === null) setAccount(previous => ({ ...previous, email: savedEmail() }));
+            if (event.key === EMAIL_KEY || event.key === TS_KEY || event.key === null) setAccount(previous => ({ ...previous, email: accountEmail(previous.session, savedEmail()) }));
         };
         window.addEventListener("storage", changed);
         return () => { active = false; subscription.unsubscribe(); window.removeEventListener("storage", changed); };
@@ -42,7 +51,7 @@ export default function AccountProvider({ children }) {
         const page = window.location.pathname.replace(/^\//, "") || "beranda";
         const { error } = await supabase.from("email_gate_log").insert({ email, page });
         if (error) throw new Error("Email belum berhasil dicatat. Periksa koneksi lalu coba lagi.");
-        try { localStorage.setItem(EMAIL_KEY, email); localStorage.setItem(TS_KEY, String(Date.now())); } catch { /* Access still works in this tab. */ }
+        rememberEmail(email);
         setAccount(previous => ({ ...previous, email, error: null }));
     }
 

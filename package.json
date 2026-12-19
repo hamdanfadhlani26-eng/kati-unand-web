@@ -15,7 +15,8 @@
     "test:demo": "node tests/mentoring/demo-browser.mjs",
     "test:followups": "node tests/mentoring/followup-security.mjs",
     "test:experts": "node tests/mentoring/matching.mjs && node tests/mentoring/expert-security.mjs",
-    "test:publication": "node tests/mentoring/auto-publication-security.mjs"
+    "test:publication": "node tests/mentoring/auto-publication-security.mjs",
+    "test:account-calendar": "node tests/mentoring/account-calendar.mjs && node tests/mentoring/google-ownership.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.8",

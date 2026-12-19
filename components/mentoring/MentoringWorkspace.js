@@ -1,10 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import TalentPoolNavigation from "@/components/TalentPoolNavigation";
 import { loadMentoring, mentoringAction, readableError, STATUS, ACTION_LABELS, formatDate, fromWibInput, isClosed, safeLink, privateFileUrl, downloadAppreciation } from "@/lib/mentoring";
 import AccountGate from "./AccountGate";
+import GoogleAccountButton from "@/components/GoogleAccountButton";
+import MentoringReminders from "./MentoringReminders";
+import MentorMeetings from "./MentorMeetings";
 import { ensureVisitorSession } from "@/lib/visitorSession";
 import { useAccount } from "@/components/AccountProvider";
 import { Dialog, ActionForm, ProfileForm, ProgramForm } from "./Forms";
@@ -27,8 +30,8 @@ function ExternalLink({ url, children }) { const href = safeLink(url); return hr
 function Empty({ children }) { return <div className={styles.empty}>{children}</div>; }
 
 export default function MentoringWorkspace({ initialView = "overview", initialExpertId = "" }) {
-    const { email, ready, leave } = useAccount();
-    return <VisitorWorkspace key={email || "visitor"} initialView={initialView} initialExpertId={initialExpertId} email={email} authReady={ready} leave={leave} />;
+    const { email, ready, leave, session } = useAccount();
+    return <VisitorWorkspace key={`${email}:${session?.user?.id || "visitor"}:${!!session?.user?.is_anonymous}`} initialView={initialView} initialExpertId={initialExpertId} email={email} authReady={ready} leave={leave} />;
 }
 
 function VisitorWorkspace({ initialView, initialExpertId, email, authReady, leave }) {
@@ -68,18 +71,28 @@ function Workspace({ initialView, initialExpertId, session, leave }) {
     const [fileLink, setFileLink] = useState(null);
     const [search, setSearch] = useState("");
     const [programMentor, setProgramMentor] = useState("");
+    const [reminderMeeting, setReminderMeeting] = useState("");
+    const [syncError, setSyncError] = useState(false);
+    const refreshVersion = useRef(0);
 
     const refresh = useCallback(async () => {
-        const next = await loadMentoring(); setData(next); setError(""); return next;
+        const version = ++refreshVersion.current;
+        const next = await loadMentoring();
+        if (version === refreshVersion.current) { setData(next); setError(""); setSyncError(false); }
+        return next;
     }, []);
+    const invalidateRefresh = useCallback(() => { refreshVersion.current++; }, []);
     useEffect(() => {
         if (!session?.user?.id) return;
         let active = true;
-        loadMentoring().then(next => { if (active) { setData(next); setError(""); } }).catch(err => { if (active) setError(readableError(err)); });
-        const focus = () => loadMentoring().then(next => { if (active) setData(next); }).catch(() => {});
+        refresh().catch(err => { if (active) setError(readableError(err)); });
+        const focus = () => { if (!document.hidden && !document.querySelector("dialog[open]")) refresh().catch(() => { if (active) setSyncError(true); }); };
         window.addEventListener("focus", focus);
-        return () => { active = false; window.removeEventListener("focus", focus); };
-    }, [session?.user?.id]);
+        window.addEventListener("online", focus);
+        document.addEventListener("visibilitychange", focus);
+        const timer = setInterval(focus, 60000);
+        return () => { active = false; invalidateRefresh(); clearInterval(timer); window.removeEventListener("focus", focus); window.removeEventListener("online", focus); document.removeEventListener("visibilitychange", focus); };
+    }, [session?.user?.id, refresh, invalidateRefresh]);
 
     function open(config) { setModalError(""); setFileLink(null); setModal(config); }
     async function run(action, id, getPayload = async () => ({}), close = true) {
@@ -265,6 +278,12 @@ function Workspace({ initialView, initialExpertId, session, leave }) {
     }
 
     function content() {
+        if (view === "reminders") {
+            const meeting = data.mentorMeetings?.find(item => item.id === reminderMeeting);
+            const request = data.mentorRequests?.find(item => item.id === meeting?.request_id);
+            return <><h2>Pengingat mentoring</h2><MentoringReminders data={data} userId={user.id} onOpen={openReminder} full />
+                {meeting && <section aria-label="Detail sesi pengingat"><h3>Detail sesi</h3><MentorMeetings meetings={[meeting]} manage={request?.status === "accepted" && (request?.mentor_id === user.id || data.isAdmin)} busy={busy} onEdit={item => scheduleMeeting(request, item)} onComplete={completeMeeting} onCancel={cancelMeeting} /></section>}</>;
+        }
         if (view === "overview" && ownMentor?.status === "approved") return <MentorDashboard data={data} mentor={ownMentor} userId={user.id} busy={busy}
             onReview={reviewMentorRequest} onSchedule={scheduleMeeting} onMeetingComplete={completeMeeting} onMeetingCancel={cancelMeeting} onFinish={finishMentoring} />;
         if (view === "mentors") return <MentorDirectory data={data} userId={user.id} busy={busy} expertId={expertId} onClearExpert={() => setExpertId("")}
@@ -272,7 +291,7 @@ function Workspace({ initialView, initialExpertId, session, leave }) {
             onApply={() => data.profile ? mentorApplication() : setView("profile")} onPrograms={id => { setProgramMentor(id); setSearch(""); setView("programs"); }} />;
         if (view === "mentorRequests") return <MentorRequests data={data} userId={user.id} busy={busy} onFind={() => setView("mentors")} onReview={reviewMentorRequest}
             onWithdraw={request => open({ title: "Batalkan pengajuan mentor", action: "request_withdraw", id: request.id, fields: [], consent: "Saya ingin membatalkan pengajuan atau pendampingan ini." })}
-            onComplete={finishMentoring} onManage={() => setView("admin")} />;
+            onComplete={finishMentoring} onSchedule={scheduleMeeting} onMeetingComplete={completeMeeting} onMeetingCancel={cancelMeeting} onManage={() => setView("admin")} />;
         if (view === "profile") return <section className={styles.card}><h2>Profil Talent Pool saya</h2><ProfileForm key={data.profile?.updated_at || "new"} profile={data.profile} user={user} busy={busy} error={error} onSave={payload => run("profile_save", null, payload, false)} /></section>;
         if (view === "overview" || view === "mentee") return <MenteeDashboard data={data} userId={user.id} onFind={() => setView("mentors")} onRequests={() => setView("mentorRequests")} />;
         if (view === "programs") return <>
@@ -301,7 +320,8 @@ function Workspace({ initialView, initialExpertId, session, leave }) {
         return null;
     }
 
-    const tabs = [["overview", ownMentor?.status === "approved" ? "Dashboard Mentor" : "Dashboard Mentee"], ["mentors", "Cari mentor"], ["mentorRequests", "Pengajuan mentor"], ["programs", "Program & mentor"], ["enrollments", "Pendaftaran"], ["projects", "Proyek & webinar"], ["evidence", "Portofolio"], ["plan", "Rencana saya"], ["profile", "Profil saya"]];
+    function openReminder(item) { setReminderMeeting(item.meetingId || ""); setView(item.view); }
+    const tabs = [["overview", ownMentor?.status === "approved" ? "Dashboard Mentor" : "Dashboard Mentee"], ["reminders", "Pengingat"], ["mentors", "Cari mentor"], ["mentorRequests", "Pengajuan mentor"], ["programs", "Program & mentor"], ["enrollments", "Pendaftaran"], ["projects", "Proyek & webinar"], ["evidence", "Portofolio"], ["plan", "Rencana saya"], ["profile", "Profil saya"]];
     if (ownMentor?.status === "approved") tabs.splice(1, 0, ["mentee", "Pendampingan saya"]);
     if (ready && data.isAdmin) tabs.push(["admin", "Pengelola"]);
     return <SessionWorkflowContext.Provider value={{ available: data?.sessionWorkflowAvailable, userId: user.id, isAdmin: data?.isAdmin, requests: data?.mentorRequests || [], busy, open }}><div className={styles.page}>
@@ -310,17 +330,20 @@ function Workspace({ initialView, initialExpertId, session, leave }) {
         <main className={styles.workspace}>
             {error && <p className={styles.error} role="alert">{error}</p>}
             {<>
-                <div className={styles.accountBar}><div><strong>{data?.profile?.nama || user.email}</strong><span>{user.email}</span>{user.is_anonymous && <p className={styles.muted}>Akses isian tersimpan di browser ini. Keluar atau menghapus data browser mengakhiri akses.</p>}</div><div className={styles.actions}><button className={styles.secondary} disabled={busy} onClick={() => refresh().catch(err => setError(readableError(err)))}>Muat ulang</button><button className={styles.link} onClick={signOut}>Keluar</button></div></div>
+                <div className={styles.accountBar}><div><strong>{data?.profile?.nama || user.email}</strong><span>{user.email}</span>{user.is_anonymous && <p className={styles.muted}>Hubungkan Google dari perangkat ini agar riwayat dapat dibuka kembali. Tanpa itu, keluar atau menghapus data browser mengakhiri akses.</p>}<GoogleAccountButton /></div><div className={styles.actions}><button className={styles.secondary} disabled={busy} onClick={() => refresh().catch(err => setError(readableError(err)))}>Muat ulang</button><button className={styles.link} disabled={busy} onClick={() => user.is_anonymous ? open({ type: "leave", title: "Keluar dari akses pengunjung?" }) : signOut()}>Keluar</button></div></div>
+                {syncError && <p className={styles.notice} role="status">Koneksi terputus atau pembaruan belum berhasil. Data terakhir masih ditampilkan; tekan Muat ulang setelah terhubung.</p>}
                 {notice && <p className={styles.success} role="status">{notice}</p>}
                 {fileLink && <div className={styles.notice}><a href={fileLink} target="_blank" rel="noopener noreferrer">Buka / unduh lampiran privat</a><span> · Tautan berlaku 60 detik.</span><button className={styles.link} onClick={() => setFileLink(null)}>Tutup</button></div>}
                 {ready ? <><nav className={styles.tabs} aria-label="Ruang mentoring">{tabs.map(([key, label]) => <button key={key} onClick={() => { setView(key); setError(""); setNotice(""); }} aria-current={view === key ? "page" : undefined}>{label}</button>)}</nav>
                     {!data.profile && view !== "profile" && <div className={styles.notice}>Lengkapi profil Talent Pool agar dapat mendaftar program atau menjadi mentor. <button className={styles.link} onClick={() => setView("profile")}>Isi profil saya →</button></div>}
+                    {["overview", "mentee"].includes(view) && <MentoringReminders data={data} userId={user.id} onOpen={openReminder} />}
                     {content()}
                 </> : !error && <Empty>Memuat data mentoring…</Empty>}
             </>}
-            <p className={styles.footerNote}><Link href="/talent-pool">Kembali ke direktori talenta</Link> · Jadwal ditampilkan dalam WIB. Gunakan Muat ulang untuk melihat pembaruan terbaru.</p>
+            <p className={styles.footerNote}><Link href="/talent-pool">Kembali ke direktori talenta</Link> · Jadwal dalam WIB. Dashboard diperbarui setiap menit saat terlihat dan ketika dibuka kembali.</p>
         </main>
-        {ready && modal && <Dialog title={modal.title} onClose={() => { setModal(null); setModalError(""); }} busy={busy}>
+        {modal?.type === "leave" && <Dialog title={modal.title} onClose={() => setModal(null)} busy={busy}><p>Akun pengunjung ini belum terhubung ke Google. Setelah keluar, memasukkan email yang sama tidak akan mengembalikan riwayat. Hubungkan Google terlebih dahulu untuk menyimpannya.</p><GoogleAccountButton /><div className={styles.actions}><button className={styles.secondary} onClick={() => setModal(null)}>Tetap di akun ini</button><button className={styles.link} onClick={signOut}>Keluar dari perangkat ini</button></div></Dialog>}
+        {ready && modal && modal.type !== "leave" && <Dialog title={modal.title} onClose={() => { setModal(null); setModalError(""); }} busy={busy}>
             {modal.type === "mentor" ? <MentorForm initial={modal.mentor} candidates={modal.admin ? data.people.filter(person => !data.mentors.some(mentor => mentor.user_id === person.user_id && mentor.status === "approved")) : null} busy={busy} error={modalError} onSave={(target, payload) => run(modal.admin ? "mentor_register" : "mentor_apply", target, payload)} /> : modal.type === "program" ? <ProgramForm program={modal.program} sessions={modal.program ? sessionsOf(modal.program.id) : []} busy={busy} error={modalError} onSave={payload => run("program_save", modal.program?.id, payload)} /> : <ActionForm config={modal} userId={user.id} busy={busy} error={modalError} onSubmit={payload => run(modal.action, modal.id, payload)} />}
         </Dialog>}
     </div></SessionWorkflowContext.Provider>;

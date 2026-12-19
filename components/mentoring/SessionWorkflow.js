@@ -3,6 +3,7 @@ import { createContext, useContext } from "react";
 import { formatDate, safeLink } from "@/lib/mentoring";
 import { sessionActionForm } from "@/lib/sessionForms";
 import styles from "./Mentoring.module.css";
+import CalendarActions from "./CalendarActions";
 export const SessionWorkflowContext = createContext(null);
 export function useSessionWorkflow() { return useContext(SessionWorkflowContext); }
 const labels = { open: "Perlu dikerjakan", submitted: "Menunggu tinjauan mentor", revision: "Perlu perbaikan", completed: "Selesai" };
@@ -29,6 +30,7 @@ export default function SessionWorkflow({ meeting, now }) {
         {meeting.task_status && meeting.task_status !== "none" && <div className={styles.followup} aria-label="Tindak lanjut sesi">
             <div className={styles.sectionHead}><h4>Tindak lanjut</h4><span className={styles.status} data-status={meeting.task_status}>{labels[meeting.task_status]}</span></div>
             <p><strong>{meeting.task_title}</strong></p><p className={styles.muted}>Tenggat: {formatDate(meeting.task_due_at)}{overdue && active ? " · Lewat tenggat" : ""}</p>
+            {active && mentee && <CalendarActions meeting={meeting} kind="task" />}
             {meeting.progress_note && <p><strong>Progres & kendala mentee:</strong> {meeting.progress_note}</p>}
             {result && <a className={styles.link} href={result} target="_blank" rel="noopener noreferrer">Lihat hasil mentee</a>}
             {meeting.review_note && <blockquote><strong>Masukan mentor:</strong> {meeting.review_note}</blockquote>}

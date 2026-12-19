@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { formatDate, safeLink } from "@/lib/mentoring";
 import styles from "./Mentoring.module.css";
 import SessionWorkflow, { useSessionWorkflow } from "./SessionWorkflow";
+import CalendarActions from "./CalendarActions";
 
 export default function MentorMeetings({ meetings, manage = false, busy, onEdit, onComplete, onCancel }) {
     const workflow = useSessionWorkflow();
@@ -19,6 +20,7 @@ export default function MentorMeetings({ meetings, manage = false, busy, onEdit,
             {meeting.topic && <p className={styles.muted}>{meeting.duration_minutes} menit{meeting.location ? ` · ${meeting.location}` : ""}</p>}
             {url && meeting.status !== "cancelled" && <a href={url} target="_blank" rel="noopener noreferrer" className={styles.link}>Buka pertemuan</a>}
             {meeting.note && <p style={{ whiteSpace: "pre-wrap" }}><strong>Catatan sesi:</strong> {meeting.note}</p>}
+            {scheduled && <CalendarActions meeting={meeting} />}
             <SessionWorkflow meeting={meeting} now={now} />
             {manage && scheduled && <div className={styles.actions}>
                 <button className={styles.primary} disabled={busy || Date.parse(meeting.starts_at) > now || (workflow?.available && meeting.response_status !== "confirmed")} onClick={() => onComplete(meeting)} title={Date.parse(meeting.starts_at) > now ? "Dapat ditandai setelah waktu sesi tiba" : workflow?.available && meeting.response_status !== "confirmed" ? "Menunggu konfirmasi hadir dari mentee" : undefined}>Tandai sesi terlaksana</button>

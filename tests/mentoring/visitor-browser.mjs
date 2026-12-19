@@ -7,7 +7,7 @@ import os from 'node:os';
 import {fileURLToPath} from 'node:url';
 const cwd=fileURLToPath(new URL('../../',import.meta.url)),work=fs.mkdtempSync(path.join(os.tmpdir(),'alumnova-auth-test-'));
 await db.exec('reset role');await db.exec(fs.readFileSync(new URL('../../supabase/migrations/20261217_mentor_auto_publication.sql',import.meta.url),'utf8'));
-let mailRequests=0,guestRequests=0,guestEnabled=true,dashboardEnabled=true,expertEnabled=true;
+let mailRequests=0,guestRequests=0,guestEnabled=true,dashboardEnabled=true,expertEnabled=true,googleEnabled=true;
 const fatalTimer=setTimeout(()=>{console.error('Browser test timeout');process.exit(1);},180000);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const server=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3021'],{cwd,windowsHide:true,stdio:['ignore','pipe','pipe']});
@@ -16,7 +16,8 @@ const browser=spawn(process.env.CHROME_PATH || 'C:/Users/Asus/AppData/Local/Goog
 let browserLog='';browser.stderr.on('data',d=>browserLog+=d);
 let socket;const checks=[],errors=[];let dbQueue=Promise.resolve();
 const guestEmails={};
-function userFor(role){const guest=role.startsWith('browser');return {id:ids[role],email:guest?'':role+'@example.test',is_anonymous:guest,aud:'authenticated',role:'authenticated',email_confirmed_at:guest?null:'2026-01-01T00:00:00Z',created_at:'2026-01-01T00:00:00Z',app_metadata:{provider:guest?'anonymous':'email',providers:[]},user_metadata:guest?{tracking_email:guestEmails[role]}:{},identities:[]};}
+const googleUsers=new Set();let oauthRole='',oauthFailure='',linkRequests=0,oauthLogins=0;
+function userFor(role){const google=googleUsers.has(role),guest=role.startsWith('browser')&&!google;return {id:ids[role],email:guest?'':google?'google-owner@example.test':role+'@example.test',is_anonymous:guest,aud:'authenticated',role:'authenticated',email_confirmed_at:guest?null:'2026-01-01T00:00:00Z',created_at:'2026-01-01T00:00:00Z',app_metadata:{provider:guest?'anonymous':google?'google':'email',providers:google?['google']:[]},user_metadata:role.startsWith('browser')?{tracking_email:guestEmails[role]}:{},identities:google?[{id:'google-fixture',provider:'google',user_id:ids[role]}]:[]};}
 function tokenFor(role){const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url');return `${encode({alg:'HS256',typ:'JWT'})}.${encode({sub:ids[role],email:role+'@example.test',aud:'authenticated',role:'authenticated',iat:Math.floor(Date.now()/1000),exp:Math.floor(Date.now()/1000)+3600})}.test`;}
 async function main(){
  for(let i=0;i<100;i++){try{await fetch('http://127.0.0.1:3021');break;}catch{await sleep(150);if(i===99)throw Error(serverLog);}}
@@ -27,11 +28,12 @@ async function main(){
  const send=(method,params={})=>new Promise((resolve,reject)=>{const id=++seq;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));});
  async function intercept(params){
   const req=params.request,url=new URL(req.url),payload=req.postData?JSON.parse(req.postData):{};
-  let response={},status=200;
+  let response={},status=200,redirect='';
   let role;
   try{const auth=req.headers.Authorization||req.headers.authorization;const jwt=JSON.parse(Buffer.from(auth.split(' ')[1].split('.')[1],'base64url'));role=Object.keys(ids).find(k=>ids[k]===jwt.sub);}catch{}
   try{
    if(req.method==='OPTIONS')response={};
+   else if(url.pathname==='/auth/v1/settings')response={external:{google:googleEnabled}};
    else if(['/auth/v1/otp','/auth/v1/verify','/auth/v1/recover','/auth/v1/resend'].includes(url.pathname)) {mailRequests++;throw Error('Email authentication must not be used');}
    else if(url.pathname==='/auth/v1/signup') {
      assert.equal(payload.email,undefined);assert.equal(payload.password,undefined);
@@ -42,7 +44,20 @@ async function main(){
        response={access_token:tokenFor(role),refresh_token:'refresh-'+role,token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user:userFor(role)};
      }
    }
-   else if(url.pathname==='/auth/v1/token') {role=payload.refresh_token?.replace('refresh-','');response={access_token:tokenFor(role),refresh_token:'refresh-'+role,token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user:userFor(role)};}
+   else if(url.pathname==='/auth/v1/user/identities/authorize') {
+     linkRequests++;oauthRole=role;
+     assert.equal(url.searchParams.get('provider'),'google');assert.ok(url.searchParams.get('code_challenge'));assert.equal(url.searchParams.get('redirect_to'),'http://127.0.0.1:3021/auth/callback');
+     response={url:'http://127.0.0.1:3021/auth/callback'+(oauthFailure?'?error_code='+oauthFailure:'?code=linked-fixture'),provider:'google'};
+   }
+   else if(url.pathname==='/auth/v1/authorize') {
+     oauthLogins++;assert.equal(url.searchParams.get('provider'),'google');assert.ok(url.searchParams.get('code_challenge'));
+     status=302;redirect='http://127.0.0.1:3021/auth/callback?code=returning-fixture';
+   }
+   else if(url.pathname==='/auth/v1/token') {
+     role=url.searchParams.get('grant_type')==='pkce'?oauthRole:payload.refresh_token?.replace('refresh-','');
+     if(url.searchParams.get('grant_type')==='pkce') {assert.ok(payload.code_verifier);googleUsers.add(role);await db.exec('reset role');await db.query("update auth.users set is_anonymous=false,email='google-owner@example.test',email_confirmed_at=now() where id=$1",[ids[role]]);}
+     response={access_token:tokenFor(role),refresh_token:'refresh-'+role,token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user:userFor(role)};
+   }
    else if(url.pathname==='/auth/v1/user')response=userFor(role);
    else if(url.pathname==='/auth/v1/logout'){status=204;response=null;}
    else if(url.pathname.startsWith('/rest/v1/')) {
@@ -72,13 +87,13 @@ async function main(){
    } else if(url.pathname.startsWith('/storage/v1/object/sign/'))response={signedURL:'/object/sign/mentoring-files/test?token=fixture'};
    else throw Error('Unexpected Supabase request '+url.pathname);
   }catch(err){status=400;response={message:err.message,code:err.code||'TEST'};}
-  await send('Fetch.fulfillRequest',{requestId:params.requestId,responseCode:status,responseHeaders:[{name:'content-type',value:'application/json'},{name:'access-control-allow-origin',value:'http://127.0.0.1:3021'},{name:'access-control-allow-headers',value:'authorization,apikey,content-type,x-client-info,x-supabase-api-version,accept-profile,content-profile,prefer,range'},{name:'access-control-allow-methods',value:'GET,POST,PUT,DELETE,OPTIONS'}],body:response===null?'':Buffer.from(JSON.stringify(response)).toString('base64')});
+  await send('Fetch.fulfillRequest',{requestId:params.requestId,responseCode:status,responseHeaders:[...(redirect?[{name:'location',value:redirect}]:[]),{name:'content-type',value:'application/json'},{name:'access-control-allow-origin',value:'http://127.0.0.1:3021'},{name:'access-control-allow-headers',value:'authorization,apikey,content-type,x-client-info,x-supabase-api-version,accept-profile,content-profile,prefer,range'},{name:'access-control-allow-methods',value:'GET,POST,PUT,DELETE,OPTIONS'}],body:response===null?'':Buffer.from(JSON.stringify(response)).toString('base64')});
  }
  socket.onmessage=event=>{const msg=JSON.parse(event.data);if(msg.id){const p=pending.get(msg.id);pending.delete(msg.id);msg.error?p.reject(Error(msg.error.message)):p.resolve(msg.result);}else if(msg.method==='Runtime.exceptionThrown')errors.push(msg.params.exceptionDetails.exception?.description||msg.params.exceptionDetails.text);else if(msg.method==='Fetch.requestPaused'){dbQueue=dbQueue.then(()=>intercept(msg.params)).catch(e=>errors.push(e.message));}};
  const evaluate=async expression=>{const r=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;};
  const wait=async expression=>{for(let i=0;i<100;i++){if(await evaluate(expression))return;await sleep(100);}throw Error('Timeout '+expression+' '+await evaluate('document.body.innerText.slice(-1600)')+' '+errors.join(';'));};
  const check=(name,value)=>{assert.ok(value,name);checks.push(name);console.log('BROWSER PASS',name);};
- const click=label=>evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()===${JSON.stringify(label)})?.click()`);
+ const click=async label=>{await evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()===${JSON.stringify(label)})?.click()`);if(label==='Keluar'){await sleep(150);await evaluate(`Array.from(document.querySelectorAll('dialog button')).find(b=>b.textContent.trim()==='Keluar dari perangkat ini')?.click()`);}};
  const enter=async email=>{await wait(`!!document.querySelector('input[name=email]')`);await evaluate(`document.querySelector('input[name=email]').value=${JSON.stringify(email)};document.querySelector('input[name=email]').form.requestSubmit()`);};
  const mentoring=async()=>{await send('Page.navigate',{url:'http://127.0.0.1:3021/talent-pool/mentoring'});await wait(`!!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Program & mentor')`);};
  await send('Runtime.enable');await send('Page.enable');await send('Fetch.enable',{patterns:[{urlPattern:'*supabase.co*'}]});
@@ -139,6 +154,8 @@ async function main(){
    await wait(`!document.querySelector('dialog[open]')`);
  }
  check('Scheduling alone does not increase completed session KPI',await evaluate(`Number(document.querySelector('[data-kpi=sessions] strong').textContent)===${priorSessions}`));
+ await click('Pengingat');await click('Buka sesi');await wait(`!!document.querySelector('[aria-label="Detail sesi pengingat"]')`);
+ check('Reminder opens the session with real mentor controls and personal calendar actions',await evaluate(`{const panel=document.querySelector('[aria-label="Detail sesi pengingat"]');const a=panel.querySelector('a[href^="https://calendar.google.com/"]');Boolean(a&&new URL(a.href).searchParams.get('details').includes('https://meet.example.test/browser')&&panel.textContent.includes('Ubah jadwal')&&panel.textContent.includes('tidak diperbarui otomatis'));}`));
  await switchFixture('browser1','admin@example.test',originalSession);
  await evaluate(`Array.from(document.querySelector('[aria-label="Sesi menunggu pencatatan"]').querySelectorAll('button')).find(b=>b.textContent==='Konfirmasi hadir').click()`);await wait(`!!document.querySelector('dialog[open]')`);
  await evaluate(`{const f=document.querySelector('dialog form');f.querySelector('input[type=checkbox]').checked=true;f.requestSubmit();}`);await wait(`!document.querySelector('dialog[open]')`);
@@ -156,6 +173,7 @@ async function main(){
  check('Dashboard KPI persists after reload',await evaluate(`Number(document.querySelector('[data-kpi=sessions] strong').textContent)===${priorSessions+1}`));
  await switchFixture('browser1','admin@example.test',originalSession);
  check('Real mentee dashboard shows only own mentor sessions',await evaluate(`document.querySelector('[data-mentee-kpi=sessions] strong').textContent==='1'&&document.body.innerText.includes('Browser session notes and next steps')&&!document.body.innerText.includes('Month boundary session')`));
+ check('Mentee can export the pending follow-up deadline without exporting private session notes',await evaluate(`Array.from(document.querySelectorAll('a[href^="https://calendar.google.com/"]')).some(a=>{const p=new URL(a.href).searchParams;return p.get('text')==='Tenggat: Revise browser CV'&&!p.get('details').includes('Browser session notes');})`));
  await click('Kirim progres & hasil');await wait(`!!document.querySelector('dialog[open]')`);await evaluate(`{const f=document.querySelector('dialog form');f.elements.note.value='CV improved but final bullet needs help';f.elements.result_url.value='https://example.test/browser-cv1';f.requestSubmit();}`);await wait(`!document.querySelector('dialog[open]')`);
  await switchFixture('outsider','outsider@example.test');check('Mentor inbox contains submitted follow-up',await evaluate(`document.querySelector('[aria-label="Hasil menunggu tinjauan"]').textContent.includes('Revise browser CV')`));await click('Buka hasil');await click('Tinjau hasil mentee');await wait(`!!document.querySelector('dialog[open]')`);await evaluate(`{const f=document.querySelector('dialog form');f.elements.decision.value='revision';f.elements.note.value='Please quantify final bullet';f.requestSubmit();}`);await wait(`!document.querySelector('dialog[open]')`);
  await switchFixture('browser1','admin@example.test',originalSession);await click('Kirim perbaikan');await wait(`!!document.querySelector('dialog[open]')`);await evaluate(`{const f=document.querySelector('dialog form');f.elements.note.value='All bullets quantified';f.elements.result_url.value='https://example.test/browser-cv2';f.requestSubmit();}`);await wait(`!document.querySelector('dialog[open]')`);
@@ -268,6 +286,26 @@ async function main(){
  await send('Page.navigate',{url:'http://127.0.0.1:3021/talent-pool'});await wait(`document.body.innerText.includes('Temukan talenta. Bangun peluang.')`);
  check('Existing Alumnova visitor registration is reused',await evaluate(`!document.querySelector('input[name=email]')`));
  await mentoring();await click('Keluar');await wait(`!!document.querySelector('input[name=email]')`);
+ // Exercise the real Supabase client and callback with synthetic OAuth responses.
+ googleEnabled=false;await click('Masuk dengan Google');await wait(`document.body.innerText.includes('Login Google belum diaktifkan')`);
+ check('Disabled Google provider stays on the gate with a clear activation message',oauthLogins===0&&linkRequests===0);googleEnabled=true;
+ await enter('contact-before-google@example.test');await wait(`!!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Rencana saya')`);
+ await click('Rencana saya');await click('Tambah langkah');await wait(`!!document.querySelector('dialog[open]')`);
+ await evaluate(`document.querySelector('dialog input[name=title]').value='Keep through Google';document.querySelector('dialog form').requestSubmit()`);
+ await wait(`document.body.innerText.includes('Keep through Google')`);
+ oauthFailure='identity_already_exists';await click('Hubungkan Google');await wait(`document.body.innerText.includes('Google ini sudah terhubung ke akun Alumnova lain')`);
+ await mentoring();await click('Rencana saya');
+ check('Failed Google link preserves the visitor session and private history',await evaluate(`document.body.innerText.includes('Keep through Google')`));
+ oauthFailure='';const guestsBeforeGoogle=guestRequests;
+ await click('Hubungkan Google');await wait(`document.body.innerText.includes('Akun terhubung')`);await click('Rencana saya');
+ check('Google link keeps the same private history and replaces tracking email with verified email',await evaluate(`document.body.innerText.includes('Keep through Google')&&document.body.innerText.includes('google-owner@example.test')`));
+ check('Google link does not create another guest or silently sign in to a different account',guestRequests===guestsBeforeGoogle&&linkRequests===2&&oauthLogins===0);
+ await evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Keluar').click()`);await wait(`!!document.querySelector('input[name=email]')`);
+ await evaluate(`localStorage.clear();sessionStorage.clear()`);await send('Page.reload');await wait(`!!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Masuk dengan Google')`);
+ await click('Masuk dengan Google');await wait(`document.body.innerText.includes('Akun terhubung')`);await click('Rencana saya');
+ check('Google login from empty browser storage restores the same account and private history',oauthLogins===1&&guestRequests===guestsBeforeGoogle&&await evaluate(`document.body.innerText.includes('Keep through Google')`));
+ await click('Pengingat');check('Reminder dashboard is available for a returning Google account',await evaluate(`!!document.querySelector('[aria-label="Pengingat mentoring"]')`));
+ await click('Keluar');await wait(`!!document.querySelector('input[name=email]')`);
  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  check('Mobile visitor gate fits screen',await evaluate(`document.documentElement.scrollWidth<=innerWidth`));
  check('No email authentication request throughout all flows',mailRequests===0);

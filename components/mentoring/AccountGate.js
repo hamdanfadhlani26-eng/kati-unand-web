@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useAccount } from "@/components/AccountProvider";
+import GoogleAccountButton from "@/components/GoogleAccountButton";
 import styles from "./Mentoring.module.css";
 
 export default function AccountGate() {
@@ -19,8 +20,10 @@ export default function AccountGate() {
     }
     return <section className={styles.auth}>
         <span className={styles.eyebrow}>SELAMAT DATANG DI ALUMNOVA</span>
-        <h2>Masukkan email untuk melanjutkan</h2>
-        <p>Email Anda dicatat sebagai pengunjung. Setelah itu, langsung jelajahi Talent Pool, mentoring, dan fitur alumni.</p>
+        <h2>Masuk ke Alumnova</h2>
+        <p>Gunakan Google untuk membuka profil dan riwayat mentoring yang sama di HP atau laptop, tanpa password Alumnova.</p>
+        <GoogleAccountButton />
+        <p>Atau lanjut sebagai pengunjung dengan email. Akses mentoring pengunjung tersimpan di browser ini; hubungkan Google sebelum berpindah perangkat.</p>
         <form onSubmit={submit} className={styles.form}>
             <label>Email<input name="email" type="email" required autoComplete="email" maxLength={254} disabled={busy} placeholder="nama@email.com" /></label>
             {error && <p className={styles.error} role="alert">{error}</p>}

@@ -7,7 +7,7 @@ import styles from "./Mentoring.module.css";
 
 const labels = { pending: "Menunggu persetujuan", accepted: "Pendampingan aktif", rejected: "Belum diterima", withdrawn: "Dibatalkan mentee", completed: "Pendampingan selesai" };
 
-export default function MentorRequests({ data, userId, busy, onReview, onWithdraw, onComplete, onFind, onManage }) {
+export default function MentorRequests({ data, userId, busy, onReview, onWithdraw, onComplete, onFind, onManage, onSchedule, onMeetingComplete, onMeetingCancel }) {
     const [status, setStatus] = useState("");
     const requests = (data.mentorRequests || []).filter(item => !status || item.status === status);
     return <>
@@ -26,8 +26,9 @@ export default function MentorRequests({ data, userId, busy, onReview, onWithdra
                 {request.review_note && <blockquote>{request.review_note}</blockquote>}
                 {request.schedule_note && <p><strong>Kesepakatan jadwal:</strong> {request.schedule_note}</p>}
                 {meeting && request.status === "accepted" && <a href={meeting} target="_blank" rel="noopener noreferrer" className={styles.link}>Buka pertemuan</a>}
-                {data.dashboardAvailable && (data.mentorMeetings || []).some(item => item.request_id === request.id) && <details><summary>Jadwal & catatan sesi</summary><MentorMeetings meetings={data.mentorMeetings.filter(item => item.request_id === request.id)} /></details>}
+                {data.dashboardAvailable && (data.mentorMeetings || []).some(item => item.request_id === request.id) && <details><summary>Jadwal & catatan sesi</summary><MentorMeetings meetings={data.mentorMeetings.filter(item => item.request_id === request.id)} manage={!!onSchedule && canReview && request.status === "accepted"} busy={busy} onEdit={item => onSchedule(request, item)} onComplete={onMeetingComplete} onCancel={onMeetingCancel} /></details>}
                 <div className={styles.actions}>
+                    {canReview && request.status === "accepted" && data.dashboardAvailable && onSchedule && <button className={styles.primary} disabled={busy} onClick={() => onSchedule(request)}>Buat jadwal sesi</button>}
                     {canReview && request.status === "pending" && <button className={styles.primary} disabled={busy} onClick={() => onReview(request)}>Tinjau pengajuan</button>}
                     {canReview && request.status === "accepted" && <button className={styles.secondary} disabled={busy} onClick={() => onComplete(request)}>Tandai selesai</button>}
                     {mine && ["pending", "accepted"].includes(request.status) && <button className={styles.link} disabled={busy} onClick={() => onWithdraw(request)}>Batalkan pengajuan</button>}
