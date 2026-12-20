@@ -1,0 +1,11 @@
+.switcher { position: sticky; top: 72px; z-index: 20; padding: 16px; margin-bottom: 20px; border: 1px solid #b7caff; background: #f5f8ff; border-radius: 16px; box-shadow: 0 5px 20px #15386b0b; }
+.roles { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.roles button { flex: 1; min-width: 130px; }
+.steps { display: flex; gap: 8px; overflow-x: auto; padding: 8px 0; list-style: none; margin: 12px 0 0; }
+.steps li { white-space: nowrap; color: #54647b; padding: 7px 10px; background: white; border-radius: 8px; font-size: .8rem; }
+.steps li[aria-current="step"] { background: #255cf5; color: white; }
+.expertHeading { display: flex; gap: 14px; align-items: center; margin: 14px 0; }
+.expertHeading img { flex: 0 0 60px; border-radius: 50%; object-fit: cover; }
+.catalog { scroll-margin-top: 220px; }
+.hint { margin: 8px 0 0; color: #334664; line-height: 1.6; }
+@media (max-width: 600px) { .switcher { top: 64px; padding: 12px; } .roles { gap: 8px; } .roles button { font-size: .84rem; min-width: 0; } }

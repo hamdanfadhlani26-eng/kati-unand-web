@@ -7,6 +7,7 @@ import os from 'node:os';
 import {fileURLToPath} from 'node:url';
 const cwd=fileURLToPath(new URL('../../',import.meta.url)),work=fs.mkdtempSync(path.join(os.tmpdir(),'alumnova-auth-test-'));
 await db.exec('reset role');await db.exec(fs.readFileSync(new URL('../../supabase/migrations/20261217_mentor_auto_publication.sql',import.meta.url),'utf8'));
+await db.exec(fs.readFileSync(new URL('../../supabase/migrations/20261219_professional_mentor_registration.sql',import.meta.url),'utf8'));
 let mailRequests=0,guestRequests=0,guestEnabled=true,dashboardEnabled=true,expertEnabled=true,googleEnabled=true;
 const fatalTimer=setTimeout(()=>{console.error('Browser test timeout');process.exit(1);},180000);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -63,6 +64,7 @@ async function main(){
    else if(url.pathname.startsWith('/rest/v1/')) {
     await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[role?ids[role]:'']);await db.exec('set role '+(role?'authenticated':'anon'));
     if(url.pathname.endsWith('/rpc/mentoring_visitor_register'))response=(await db.query('select mentoring_visitor_register($1) as result',[payload.p_email])).rows[0].result;
+    else if(url.pathname.endsWith('/rpc/mentoring_register_professional'))response=(await db.query('select mentoring_register_professional($1::jsonb,$2) as result',[JSON.stringify(payload.p_data),payload.p_target])).rows[0].result;
     else if(url.pathname.endsWith('/rpc/mentoring_match_state'))response=(await db.query('select mentoring_match_state() as result')).rows[0].result;
     else if(url.pathname.endsWith('/rpc/mentoring_expert_state')) {
       if(expertEnabled)response=(await db.query('select mentoring_expert_state() as result')).rows[0].result;
@@ -203,8 +205,10 @@ async function main(){
  check('Missing dashboard migration preserves existing mentoring access',await evaluate(`document.querySelector('[data-kpi=sessions] strong').textContent==='—'&&!!document.querySelector('[aria-label="Mentee saya"]')`));dashboardEnabled=true;
  await switchFixture('admin','admin@example.test');await click('Pengelola');await click('Daftarkan mentor');await wait(`!!document.querySelector('select[name=target_user_id]')`);
  await evaluate(`Array.from(document.querySelectorAll('dialog label')).find(label=>label.textContent==='PPIC').querySelector('input').click()`);
- await evaluate(`{const f=document.querySelector('dialog form');f.elements.target_user_id.value=${JSON.stringify(ids.admin)};f.elements.expertise.value='PPIC planning';f.elements.experience.value='Ten years production planning';f.elements.evidence_url.value='https://example.test/admin-mentor';f.elements.availability.value='Sunday afternoon';f.elements.consent.checked=true;f.requestSubmit();}`);
- await wait(`document.body.innerText.includes('PPIC planning')&&!document.querySelector('dialog[open]')`);check('Administrator registers an existing Talent Pool profile as a pending mentor',await evaluate(`document.body.innerText.includes('Didaftarkan oleh pengelola')`));
+ await evaluate(`{const s=document.querySelector('select[name=target_user_id]');s.value=${JSON.stringify(ids.admin)};s.dispatchEvent(new Event('change',{bubbles:true}));}`);
+ await wait(`document.querySelector('input[name=nama]').value==='admin'`);
+ await evaluate(`{const f=document.querySelector('dialog form');f.elements.jabatan.value='Director';f.elements.perusahaan.value='Example Factory';f.elements.consent.checked=true;f.requestSubmit();}`);
+ await wait(`!document.querySelector('dialog[open]')`);check('Administrator registers an existing Talent Pool profile as a pending mentor',await evaluate(`document.body.innerText.includes('Didaftarkan oleh pengelola')`));
  await switchFixture('browser1','admin@example.test',originalSession);
  await send('Page.navigate',{url:'http://127.0.0.1:3021/talent-pool/mentoring?expert='+expertIds.unlinked});
  await wait(`document.body.innerText.includes('Menampilkan expert yang Anda pilih')&&!!document.querySelector('article')`);
@@ -233,10 +237,11 @@ async function main(){
  await click('Lihat semua expert');await wait(`document.querySelectorAll('article').length===2`);
  check('Before SQL activation the real catalog remains visible and request buttons are disabled',await evaluate(`Array.from(document.querySelectorAll('article button')).filter(b=>b.textContent==='Pengajuan sedang disiapkan'&&b.disabled).length===2&&document.body.innerText.includes('Pengajuan pendampingan sedang diaktifkan')`));
  expertEnabled=true;await send('Page.reload');await wait(`!!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Cari mentor')`);await click('Cari mentor');await click('Lihat semua expert');
- await click('Daftar sebagai mentor');await wait(`!!document.querySelector('dialog input[name=expertise]')`);
+ await click('Daftar sebagai mentor');await wait(`!!document.querySelector('dialog input[name=jabatan]')`);
  check('Mentor registration explains automatic public profile publication',await evaluate(`document.querySelector('dialog').textContent.includes('otomatis tampil di Profile Expert/Mentor')`));
  await evaluate(`Array.from(document.querySelectorAll('dialog label')).find(label=>label.textContent==='PPIC').querySelector('input').click()`);
- await evaluate(`{const f=document.querySelector('dialog form');f.elements.expertise.value='PPIC coaching';f.elements.experience.value='Mentoring production planning teams';f.elements.evidence_url.value='https://example.test/visitor-experience';f.elements.availability.value='Friday afternoon';f.elements.consent.checked=true;f.requestSubmit();}`);
+ check('Mentor form has no CV, final project or mandatory professional reference',await evaluate(`!document.querySelector('dialog input[type=file]')&&!document.querySelector('dialog [name=final_project]')&&!document.querySelector('dialog [name=linkedin_url]').required&&!document.querySelector('dialog [name=experience]').required`));
+ await evaluate(`{const f=document.querySelector('dialog form');f.elements.jabatan.value='Operations Manager';f.elements.perusahaan.value='Example Manufacturer';f.elements.consent.checked=true;f.requestSubmit();}`);
  await wait(`!document.querySelector('dialog[open]')&&document.body.innerText.includes('Perubahan berhasil disimpan')`);
  await switchFixture('admin','admin@example.test');await click('Pengelola');
  const reviewVisitor=async()=>{await evaluate(`Array.from(document.querySelectorAll('article')).find(a=>a.querySelector('h3')?.textContent==='Browser Visitor').querySelector('button').click()`);await wait(`!!document.querySelector('dialog[open]')`);};
@@ -290,6 +295,11 @@ async function main(){
  googleEnabled=false;await click('Masuk dengan Google');await wait(`document.body.innerText.includes('Login Google belum diaktifkan')`);
  check('Disabled Google provider stays on the gate with a clear activation message',oauthLogins===0&&linkRequests===0);googleEnabled=true;
  await enter('contact-before-google@example.test');await wait(`!!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Rencana saya')`);
+ await click('Cari mentor');await click('Daftar sebagai mentor');await wait(`!!document.querySelector('dialog input[name=jabatan]')`);
+ check('New mentor can register directly without filling the long Talent Pool form',await evaluate(`!document.querySelector('dialog [name=no_hp]')&&!document.querySelector('dialog [name=cv]')&&!document.querySelector('dialog [name=final_project]')`));
+ await evaluate(`Array.from(document.querySelectorAll('dialog label')).find(label=>label.textContent==='PPIC').querySelector('input').click()`);
+ await evaluate(`{const f=document.querySelector('dialog form');f.elements.nama.value='New Executive';f.elements.jabatan.value='General Manager';f.elements.perusahaan.value='Executive Company';f.elements.consent.checked=true;f.requestSubmit();}`);
+ await wait(`!document.querySelector('dialog[open]')&&document.body.innerText.includes('New Executive')`);
  await click('Rencana saya');await click('Tambah langkah');await wait(`!!document.querySelector('dialog[open]')`);
  await evaluate(`document.querySelector('dialog input[name=title]').value='Keep through Google';document.querySelector('dialog form').requestSubmit()`);
  await wait(`document.body.innerText.includes('Keep through Google')`);
