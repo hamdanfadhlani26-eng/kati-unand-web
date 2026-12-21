@@ -7,11 +7,11 @@ import styles from "./Mentoring.module.css";
 
 const labels = { pending: "Menunggu persetujuan", accepted: "Pendampingan aktif", rejected: "Belum diterima", withdrawn: "Dibatalkan mentee", completed: "Pendampingan selesai" };
 
-export default function MentorRequests({ data, userId, busy, onReview, onWithdraw, onComplete, onFind, onManage, onSchedule, onMeetingComplete, onMeetingCancel }) {
+export default function MentorRequests({ data, userId, busy, onReview, onWithdraw, onComplete, onFind, onManage, onSchedule, onMeetingComplete, onMeetingCancel, selectionOpen = true }) {
     const [status, setStatus] = useState("");
     const requests = (data.mentorRequests || []).filter(item => !status || item.status === status);
     return <>
-        <div className={styles.sectionHead}><div><h2>Pengajuan mentor</h2><p className={styles.muted}>Pantau pengajuan Anda dan pengajuan mentee yang menjadi tanggung jawab Anda.</p></div><button className={styles.secondary} onClick={onFind}>Cari mentor</button></div>
+        <div className={styles.sectionHead}><div><h2>Pengajuan mentor</h2><p className={styles.muted}>Pantau pengajuan Anda dan pengajuan mentee yang menjadi tanggung jawab Anda.</p></div><button className={styles.secondary} onClick={onFind}>{selectionOpen ? "Cari mentor" : "Lihat direktori mentor"}</button></div>
         <label className={styles.search}>Status pengajuan<select value={status} onChange={event => setStatus(event.target.value)}><option value="">Semua status</option>{Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         {requests.map(request => {
             const mine = request.participant_id === userId;
@@ -35,6 +35,6 @@ export default function MentorRequests({ data, userId, busy, onReview, onWithdra
                 </div>
             </article>;
         })}
-        {!requests.length && <div className={styles.empty}>{data.matchingAvailable ? "Belum ada pengajuan dengan status ini. Mulai dengan memilih mentor yang sesuai minat Anda." : "Pengajuan langsung sedang disiapkan."}</div>}
+        {!requests.length && <div className={styles.empty}>{data.matchingAvailable ? selectionOpen ? "Belum ada pengajuan dengan status ini. Mulai dengan memilih mentor yang sesuai minat Anda." : "Belum ada pengajuan dengan status ini. Pemilihan mentor oleh mentee belum dibuka untuk saat ini." : "Pengajuan langsung sedang disiapkan."}</div>}
     </>;
 }

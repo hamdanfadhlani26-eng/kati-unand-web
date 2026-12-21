@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { MENTOR_SELECTION_OPEN, MENTOR_SELECTION_NOTICE } from "@/lib/mentoringAvailability.mjs";
 import TalentPoolNavigation from "@/components/TalentPoolNavigation";
 import { loadMentoring, mentoringAction, readableError, STATUS, ACTION_LABELS, formatDate, fromWibInput, isClosed, safeLink, privateFileUrl, downloadAppreciation } from "@/lib/mentoring";
 import AccountGate from "./AccountGate";
@@ -133,6 +134,7 @@ function Workspace({ initialView, initialExpertId, session, leave }) {
         open({ type: "mentor", title: "Daftar sebagai mentor", mentor: ownMentor });
     }
     function requestMentor(mentor) {
+        if (!MENTOR_SELECTION_OPEN) { setNotice(MENTOR_SELECTION_NOTICE); return; }
         open({ title: "Ajukan pendampingan ke " + mentor.name, action: "expert_request", extra: { expert_id: String(mentor.id) },
             description: mentor.user_id ? "Mentor atau pengelola akan meninjau tujuan pendampingan Anda." : "Pengajuan diterima pengelola untuk mengonfirmasi kesediaan expert terlebih dahulu. Pantau status di dashboard Anda.",
             initial: { interest: mentor.matches[0] || data.profile?.bidang_minat?.[0] || "", goal: data.profile?.mentoring_goal || "" },
@@ -289,11 +291,11 @@ function Workspace({ initialView, initialExpertId, session, leave }) {
         if (view === "mentors") return <MentorDirectory data={data} userId={user.id} busy={busy} expertId={expertId} onClearExpert={() => setExpertId("")}
             onProfile={() => setView("profile")} onRequests={() => setView("mentorRequests")} onRequest={requestMentor}
             onApply={mentorApplication} onPrograms={id => { setProgramMentor(id); setSearch(""); setView("programs"); }} />;
-        if (view === "mentorRequests") return <MentorRequests data={data} userId={user.id} busy={busy} onFind={() => setView("mentors")} onReview={reviewMentorRequest}
+        if (view === "mentorRequests") return <MentorRequests selectionOpen={MENTOR_SELECTION_OPEN} data={data} userId={user.id} busy={busy} onFind={() => setView("mentors")} onReview={reviewMentorRequest}
             onWithdraw={request => open({ title: "Batalkan pengajuan mentor", action: "request_withdraw", id: request.id, fields: [], consent: "Saya ingin membatalkan pengajuan atau pendampingan ini." })}
             onComplete={finishMentoring} onSchedule={scheduleMeeting} onMeetingComplete={completeMeeting} onMeetingCancel={cancelMeeting} onManage={() => setView("admin")} />;
         if (view === "profile") return <section className={styles.card}><h2>Profil Talent Pool saya</h2><ProfileForm key={data.profile?.updated_at || "new"} profile={data.profile} user={user} busy={busy} error={error} onSave={payload => run("profile_save", null, payload, false)} /></section>;
-        if (view === "overview" || view === "mentee") return <MenteeDashboard data={data} userId={user.id} onFind={() => setView("mentors")} onRequests={() => setView("mentorRequests")} />;
+        if (view === "overview" || view === "mentee") return <MenteeDashboard selectionOpen={MENTOR_SELECTION_OPEN} data={data} userId={user.id} onFind={() => setView("mentors")} onRequests={() => setView("mentorRequests")} />;
         if (view === "programs") return <>
             <div className={styles.sectionHead}><div><h2>Program & mentor</h2><p className={styles.muted}>Pilih program berdasarkan tujuan, jadwal, dan kesiapan Anda.</p></div><div className={styles.actions}>{ownMentor?.status === "approved" ? <button className={styles.primary} onClick={() => open({ type: "program", title: "Susun program mentoring" })}>Buat program</button> : <button className={styles.secondary} onClick={mentorApplication}>{ownMentor ? "Perbarui pendaftaran mentor" : "Daftar sebagai mentor"}</button>}</div></div>
             {ownMentor && <div className={styles.notice}><Status value={ownMentor.status} /><p>{ownMentor.review_note || "Pendaftaran mentor Anda akan ditinjau pengelola."}</p></div>}
@@ -301,7 +303,7 @@ function Workspace({ initialView, initialExpertId, session, leave }) {
             <label className={styles.search}>Cari program<input value={search} onChange={event => setSearch(event.target.value)} placeholder="Judul, kompetensi, atau sasaran…" /></label>
             <div className={styles.grid}>{data.programs.filter(p => (!programMentor || p.mentor_id === programMentor) && `${p.title} ${p.skill} ${p.audience}`.toLowerCase().includes(search.toLowerCase())).map(programCard)}</div>
             {!data.programs.length && <Empty>Belum ada program. Mentor yang sudah disetujui dapat mengajukan program pertama.</Empty>}
-            <button className={styles.secondary} onClick={() => setView("mentors")}>Cari mentor berdasarkan minat →</button>
+            <button className={styles.secondary} onClick={() => setView("mentors")}>Lihat direktori mentor →</button>
         </>;
         if (view === "enrollments") return <><h2>Pendaftaran & komitmen</h2>{!data.enrollments.length && <Empty>Belum ada pendaftaran. Mulai dari Program & mentor.</Empty>}{data.enrollments.map(enrollmentCard)}</>;
         if (view === "projects") return <><h2>Proyek & webinar</h2>{!data.projects.length && <Empty>Proyek muncul setelah pendaftaran diterima dan komitmen dikonfirmasi oleh mentor serta peserta.</Empty>}{data.projects.map(projectCard)}</>;

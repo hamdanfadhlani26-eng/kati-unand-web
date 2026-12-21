@@ -33,7 +33,7 @@ export default function MentorForm({ initial, profile, candidates, busy, error, 
             <label>Ketersediaan waktu<input name="availability" maxLength={500} defaultValue={initial?.availability || ""} placeholder="Boleh dikosongkan; disepakati bersama mentee" /></label>
             <label>Jumlah mentee aktif<input name="capacity" type="number" min={1} max={30} defaultValue={initial?.capacity || 3} /></label>
         </details>
-        <p className={styles.notice}>Setelah persetujuan akhir pengelola, profil profesional akan otomatis tampil di Profile Expert/Mentor dan dapat dipilih mentee.</p>
+        <p className={styles.notice}>Setelah persetujuan akhir pengelola, profil profesional akan otomatis tampil di Profile Expert/Mentor.</p>
         <label className={styles.check}><input name="consent" type="checkbox" required />{candidates ? "Mentor telah menyetujui pendaftaran dan penayangan profil profesionalnya di Profile Expert/Mentor." : "Informasi ini benar. Saya bersedia mendampingi mentee dan menampilkan profil profesional saya di Profile Expert/Mentor setelah disetujui pengelola."}</label>
         {(error || validation) && <p className={styles.error} role="alert">{error || validation}</p>}
         <button className={styles.primary} disabled={busy || (candidates && !candidates.length)}>{busy ? "Menyimpan…" : candidates ? "Daftarkan mentor" : "Kirim pendaftaran mentor"}</button>

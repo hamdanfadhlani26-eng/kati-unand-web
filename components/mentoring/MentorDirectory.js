@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { MENTOR_SELECTION_OPEN, MENTOR_SELECTION_NOTICE } from "@/lib/mentoringAvailability.mjs";
 import { BIDANG_MINAT_OPTIONS } from "@/lib/bidangMinat";
 import { findExpertMentors } from "@/lib/mentorMatching";
 import { safeLink } from "@/lib/mentoring";
@@ -14,9 +15,10 @@ export default function MentorDirectory({ data, userId, busy, onRequest, onProfi
     const mentors = findExpertMentors({ experts: data.expertProfiles, mentors: data.mentors, availability: data.mentorAvailability || [], interests, query, field, availableOnly, expertId });
     const ownMentor = data.mentors.find(mentor => mentor.user_id === userId);
     return <>
-        <div className={styles.sectionHead}><div><h2>Temukan mentor yang cocok</h2><p className={styles.muted}>Pilih dari Profile Expert/Mentor Alumnova. Bandingkan bidang dan pengalaman, lalu ajukan tujuan pendampingan Anda.</p></div>
+        <div className={styles.sectionHead}><div><h2>Temukan mentor yang cocok</h2><p className={styles.muted}>Kenali bidang dan pengalaman para expert di Alumnova.</p></div>
             {!ownMentor || ownMentor.status !== "approved" ? <button className={styles.secondary} onClick={onApply}>{ownMentor ? "Perbarui pendaftaran mentor" : "Daftar sebagai mentor"}</button> : null}
         </div>
+        {!MENTOR_SELECTION_OPEN && <p className={styles.notice} role="status">{MENTOR_SELECTION_NOTICE}</p>}
         {expertId && <p className={styles.notice}>Menampilkan expert yang Anda pilih dari direktori. <button className={styles.link} onClick={onClearExpert}>Lihat semua expert</button></p>}
         {!data.expertDirectoryAvailable && <p className={styles.notice}>Profil expert sudah dapat dilihat. Pengajuan pendampingan sedang diaktifkan oleh pengelola.</p>}
         {interests.length ? <p className={styles.notice}>Diurutkan berdasarkan kesamaan bidang dengan minat Anda: <strong>{interests.join(", ")}</strong>. <button className={styles.link} onClick={onProfile}>Ubah minat</button></p>
@@ -36,10 +38,10 @@ export default function MentorDirectory({ data, userId, busy, onRequest, onProfi
                 {!!mentor.matches.length && <p className={styles.notice}>Sesuai minat: {mentor.matches.join(", ")}</p>}
                 <div className={styles.facts}>{(mentor.specialties || []).map(specialty => <span key={specialty}>{specialty}</span>)}</div>
                 <p>{mentor.experience}</p><p className={styles.muted}><strong>Ketersediaan:</strong> {mentor.availability}</p>
-                <details><summary>Alur pendampingan</summary><p>Kirim minat, tujuan, dan waktu yang tersedia. {mentor.user_id ? "Mentor atau pengelola akan meninjau pengajuan Anda." : "Pengelola mengonfirmasi kesediaan expert dan menghubungkan akun mentornya terlebih dahulu."} Pengajuan belum berarti pendampingan disetujui. Pantau keputusan dan jadwal di dashboard Anda.</p></details>
+                {MENTOR_SELECTION_OPEN && <details><summary>Alur pendampingan</summary><p>Kirim minat, tujuan, dan waktu yang tersedia. {mentor.user_id ? "Mentor atau pengelola akan meninjau pengajuan Anda." : "Pengelola mengonfirmasi kesediaan expert dan menghubungkan akun mentornya terlebih dahulu."} Pengajuan belum berarti pendampingan disetujui. Pantau keputusan dan jadwal di dashboard Anda.</p></details>}
                 <div className={styles.actions}>
                     {mentor.user_id === userId ? <span className={styles.muted}>Ini profil mentor Anda.</span> : request ? <button className={styles.secondary} onClick={onRequests}>{request.status === "accepted" ? "Lihat pendampingan" : "Lihat pengajuan saya"}</button>
-                        : <button className={styles.primary} disabled={busy || !data.expertDirectoryAvailable || mentor.slots === 0 || mentor.inactive} onClick={() => data.profile ? onRequest(mentor) : onProfile()}>{!data.expertDirectoryAvailable ? "Pengajuan sedang disiapkan" : mentor.inactive ? "Belum menerima pengajuan" : mentor.slots === 0 ? "Kapasitas penuh" : data.profile ? "Pilih mentor ini" : "Lengkapi profil untuk memilih"}</button>}
+                        : <button className={styles.primary} disabled={!MENTOR_SELECTION_OPEN || busy || !data.expertDirectoryAvailable || mentor.slots === 0 || mentor.inactive} onClick={() => { if (MENTOR_SELECTION_OPEN) { if (data.profile) onRequest(mentor); else onProfile(); } }}>{!MENTOR_SELECTION_OPEN ? "Pemilihan mentor belum dibuka" : !data.expertDirectoryAvailable ? "Pengajuan sedang disiapkan" : mentor.inactive ? "Belum menerima pengajuan" : mentor.slots === 0 ? "Kapasitas penuh" : data.profile ? "Pilih mentor ini" : "Lengkapi profil untuk memilih"}</button>}
                     {safeLink(mentor.linkedin_url) && <a className={styles.link} href={safeLink(mentor.linkedin_url)} target="_blank" rel="noopener noreferrer">Profil LinkedIn</a>}
                     {data.programs.some(program => program.mentor_id === mentor.user_id) && <button className={styles.link} onClick={() => onPrograms(mentor.user_id)}>Lihat program mentor</button>}
                 </div>
