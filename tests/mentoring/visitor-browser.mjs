@@ -18,7 +18,7 @@ const browser=spawn(process.env.CHROME_PATH || 'C:/Users/Asus/AppData/Local/Goog
 let browserLog='';browser.stderr.on('data',d=>browserLog+=d);
 let socket;const checks=[],errors=[];let dbQueue=Promise.resolve();
 const guestEmails={};
-const googleUsers=new Set();let oauthRole='',oauthFailure='',linkRequests=0,oauthLogins=0;
+const googleUsers=new Set();let oauthRole='',oauthLoginRole='',oauthFailure='',linkRequests=0,oauthLogins=0;
 function userFor(role){const google=googleUsers.has(role),guest=role.startsWith('browser')&&!google;return {id:ids[role],email:guest?'':google?'google-owner@example.test':role+'@example.test',is_anonymous:guest,aud:'authenticated',role:'authenticated',email_confirmed_at:guest?null:'2026-01-01T00:00:00Z',created_at:'2026-01-01T00:00:00Z',app_metadata:{provider:guest?'anonymous':google?'google':'email',providers:google?['google']:[]},user_metadata:role.startsWith('browser')?{tracking_email:guestEmails[role]}:{},identities:google?[{id:'google-fixture',provider:'google',user_id:ids[role]}]:[]};}
 function tokenFor(role){const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url');return `${encode({alg:'HS256',typ:'JWT'})}.${encode({sub:ids[role],email:role+'@example.test',aud:'authenticated',role:'authenticated',iat:Math.floor(Date.now()/1000),exp:Math.floor(Date.now()/1000)+3600})}.test`;}
 // Seed requests that predate the pause; new browser requests remain blocked by the real SQL.
@@ -58,6 +58,7 @@ async function main(){
    }
    else if(url.pathname==='/auth/v1/authorize') {
      oauthLogins++;assert.equal(url.searchParams.get('provider'),'google');assert.ok(url.searchParams.get('code_challenge'));
+     if(oauthLoginRole)oauthRole=oauthLoginRole;
      status=302;redirect='http://127.0.0.1:3021/auth/callback?code=returning-fixture';
    }
    else if(url.pathname==='/auth/v1/token') {
@@ -312,6 +313,26 @@ async function main(){
  await evaluate(`localStorage.clear();sessionStorage.clear()`);await send('Page.reload');await wait(`!!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Masuk dengan Google')`);
  await click('Masuk dengan Google');await wait(`document.body.innerText.includes('Akun terhubung')`);await click('Rencana saya');
  check('Google login from empty browser storage restores the same account and private history',oauthLogins===1&&guestRequests===guestsBeforeGoogle&&await evaluate(`document.body.innerText.includes('Keep through Google')`));
+ // Reproduce identity_already_exists: another visitor session tries to link this Google.
+ oauthLoginRole=oauthRole;
+ await click('Keluar');await wait(`!!document.querySelector('input[name=email]')`);
+ await enter('second-visitor@example.test');await wait(`!!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Rencana saya')`);
+ const secondGuestRole='browser'+guestRequests;
+ await click('Rencana saya');await click('Tambah langkah');await wait(`!!document.querySelector('dialog[open]')`);
+ await evaluate(`document.querySelector('dialog input[name=title]').value='Separate visitor private task';document.querySelector('dialog form').requestSubmit()`);
+ await wait(`document.body.innerText.includes('Separate visitor private task')`);
+ oauthFailure='identity_already_exists';const loginsBeforeConflict=oauthLogins,linksBeforeConflict=linkRequests;
+ await click('Hubungkan Google');await wait(`document.body.innerText.includes('Akun Google Anda sudah terdaftar')`);
+ check('Existing Google conflict offers recovery without silently switching accounts',oauthLogins===loginsBeforeConflict&&linkRequests===linksBeforeConflict+1&&await evaluate(`!!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Masuk ke akun Google saya')`));
+ await click('Masuk ke akun Google saya');await wait(`!!document.querySelector('[aria-label="Konfirmasi masuk akun Google"]')`);
+ await click('Tetap di sesi ini');
+ check('Cancelling account switch retains the guest identity and never starts OAuth',oauthLogins===loginsBeforeConflict&&await evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(sessionKey)})).user.id===${JSON.stringify(ids[secondGuestRole])}`));
+ await click('Masuk ke akun Google saya');await click('Lanjut masuk dengan Google');
+ await wait(`document.body.innerText.includes('Akun terhubung')`);await click('Rencana saya');await wait(`document.body.innerText.includes('Keep through Google')`);
+ check('Conflict recovery signs in to the existing Google account and its own history',oauthLogins===loginsBeforeConflict+1&&linkRequests===linksBeforeConflict+1&&await evaluate(`!document.body.innerText.includes('Separate visitor private task')&&JSON.parse(localStorage.getItem(${JSON.stringify(sessionKey)})).user.id===${JSON.stringify(ids[oauthLoginRole])}`));
+ await dbQueue;await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[ids[secondGuestRole]]);await db.exec('set role authenticated');
+ check('Switching accounts does not merge or delete the visitor records',(await db.query('select mentoring_state() as result')).rows[0].result.tasks.some(t=>t.title==='Separate visitor private task'));
+ oauthFailure='';oauthLoginRole='';
  await click('Pengingat');check('Reminder dashboard is available for a returning Google account',await evaluate(`!!document.querySelector('[aria-label="Pengingat mentoring"]')`));
  await click('Keluar');await wait(`!!document.querySelector('input[name=email]')`);
  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});

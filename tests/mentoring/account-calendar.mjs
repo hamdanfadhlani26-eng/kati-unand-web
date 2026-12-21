@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { accountEmail, safeAccountReturn, startGoogle, finishGoogle, GOOGLE_INTENT } from '../../lib/googleAccount.mjs';
+import { accountEmail, safeAccountReturn, startGoogle, finishGoogle, isGoogleIdentityConflict, GOOGLE_INTENT } from '../../lib/googleAccount.mjs';
 import { mentoringReminders } from '../../lib/mentoringReminders.mjs';
 import { calendarEvent, buildCalendar, googleCalendarUrl } from '../../lib/mentoringCalendar.mjs';
 
@@ -32,6 +32,18 @@ for (const next of ['https://evil.test', '//evil.test', '/\\evil.test', '/auth/c
 session = { user: guest };
 await assert.rejects(startGoogle({ ...auth, linkIdentity: async () => ({ error: { code: 'manual_linking_disabled' } }) }, storage, 'https://alumnova.vercel.app', '/', now), /penghubungan/);
 assert.equal(signedIn, 1); assert.equal(session.user.id, 'old-user');
+await assert.rejects(startGoogle(auth, storage, 'https://alumnova.vercel.app', '/', now, {mode:'login'}), /Konfirmasi perpindahan/);
+assert.equal(signedIn, 1); assert.equal(session.user.id, 'old-user');
+await assert.rejects(finishGoogle(auth, storage, 'https://alumnova.vercel.app/auth/callback#error_code=identity_already_exists', now), error => isGoogleIdentityConflict(error));
+const linksBefore = linked;
+await startGoogle(auth, storage, 'https://alumnova.vercel.app', '/talent-pool/mentoring', now, {mode:'login',switchConfirmed:true});
+assert.equal(signedIn, 2);assert.equal(linked, linksBefore);assert.equal(session.user.id, 'old-user');
+assert.equal(JSON.parse(storage.getItem(GOOGLE_INTENT)).mode, 'login');
+session = {user:{id:'existing-google-user',email:'returning@example.test',is_anonymous:false,identities:[{provider:'google'}]}};
+const recovered = await finishGoogle(auth, storage, 'https://alumnova.vercel.app/auth/callback', now);
+assert.equal(recovered.user.id, 'existing-google-user');assert.equal(recovered.next, '/talent-pool/mentoring');
+assert.equal(storage.getItem(GOOGLE_INTENT),undefined);
+console.log('ACCOUNT RECOVERY PASS conflict code retained, no implicit switch, confirmation required, explicit login uses OAuth and accepts the verified existing identity');
 console.log('ACCOUNT PASS guest linking, existing account login, return path, expiry, identity mismatch, conflict preservation, verified email priority');
 
 const meeting = { id: 'meeting-1', request_id: 'request-1', status: 'scheduled', starts_at: '2026-12-20T04:00:00Z', duration_minutes: 45, topic: 'Diskusi é漢字 '.repeat(30) + '\nBEGIN:VEVENT', response_status: 'confirmed', schedule_version: 3, meeting_url: 'https://meet.example.test/abc', location: 'Ruang A; Padang', note: 'PRIVATE NOTES', progress_note: 'PRIVATE WORK', task_title: 'Kirim hasil', task_due_at: '2026-12-20T02:00:00Z', task_version: 2, task_status: 'open' };
